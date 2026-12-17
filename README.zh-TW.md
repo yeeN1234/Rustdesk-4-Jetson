@@ -2,15 +2,15 @@
 
 # RustDesk for Jetson Nano
 
-**讓官方 RustDesk 1.5.3 在 Jetson Nano 上跑起來，並用 Tegra 硬體編碼**<br>
-一個 `.deb` 裝好 · 硬體 VP8／H.264／H.265 · 1080p 動畫 35～46 fps · 畫面沒動時不白耗 CPU
+**讓官方 RustDesk 1.5.5 在 Jetson Nano 上跑起來，並用 Tegra 硬體編碼**<br>
+一個 `.deb` 裝好 · 硬體 VP8／H.264／H.265 · 1080p 動畫 42～47 fps · 畫面沒動時不白耗 CPU
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENCE)
 [![Platform: Jetson Nano](https://img.shields.io/badge/platform-Jetson%20Nano-76B900?logo=nvidia&logoColor=white)](#實測結果)
 [![L4T R32.7](https://img.shields.io/badge/L4T-R32.7%20(Ubuntu%2018.04)-76B900)](#實測結果)
-[![Upstream: RustDesk 1.5.3](https://img.shields.io/badge/upstream-RustDesk%201.5.3-orange?logo=rust)](https://github.com/rustdesk/rustdesk/tree/1.5.3)
-[![Release](https://img.shields.io/github/v/release/yeeN1234/Rustdesk-4-JetsonNano?include_prereleases)](https://github.com/yeeN1234/Rustdesk-4-JetsonNano/releases)
-[![GitHub stars](https://img.shields.io/github/stars/yeeN1234/Rustdesk-4-JetsonNano?style=flat&logo=github)](https://github.com/yeeN1234/Rustdesk-4-JetsonNano/stargazers)
+[![Upstream: RustDesk 1.5.5](https://img.shields.io/badge/upstream-RustDesk%201.5.5-orange?logo=rust)](https://github.com/rustdesk/rustdesk/tree/1.5.5)
+[![Release](https://img.shields.io/github/v/release/yeeN1234/Rustdesk-4-Jetson?include_prereleases)](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases)
+[![GitHub stars](https://img.shields.io/github/stars/yeeN1234/Rustdesk-4-Jetson?style=flat&logo=github)](https://github.com/yeeN1234/Rustdesk-4-Jetson/stargazers)
 
 [English](README.md) · **繁體中文**
 
@@ -18,10 +18,10 @@
 
 ## 重點
 
-- 官方 RustDesk 1.5.3 的 arm64 安裝包在 Jetson Nano（L4T R32.7、Ubuntu 18.04、GLIBC 2.27）上**無法使用**：
-  依賴的 `gstreamer1.0-pipewire` 在 18.04 沒有，裝不起來；硬裝上去，`librustdesk.so` 也會因 `undefined symbol: fcntl64` 載入失敗。
-- 本專案以 Nano 的系統版本重編 `librustdesk.so`、加上 Tegra 硬體編碼，介面沿用官方 1.5.3，打包成可直接安裝的 `.deb`。
-- 0.2.14 在 1080p、GNOME 桌面、H.265 硬體編碼下的實測（0.2.15 只改了硬體編碼出錯時的處理）：
+- 官方 RustDesk 的 arm64 安裝包在 Jetson Nano（L4T R32.7、Ubuntu 18.04、GLIBC 2.27）上**裝不起來**：
+  依賴的 `gstreamer1.0-pipewire` 在 18.04 沒有。1.5.3 硬裝上去，`librustdesk.so` 也會因 `undefined symbol: fcntl64` 載入失敗（1.5.5 沒有試）。它也沒有 Tegra 硬體編碼。
+- 本專案以 Nano 的系統版本重編 `librustdesk.so`、加上 Tegra 硬體編碼，介面沿用官方 1.5.5，打包成可直接安裝的 `.deb`。
+- 0.2.14 在 1080p、GNOME 桌面、H.265 硬體編碼下的實測（0.2.15 只改了硬體編碼出錯時的處理；以 RustDesk 1.5.5 為基底的 0.3.0，動畫 42～47 fps，畫面靜止時 CPU 8.5%）：
 
 | 情境 | 結果 |
 |---|---|
@@ -45,7 +45,7 @@
 
 > [!NOTE]
 > 與 RustDesk 官方無關，官方不提供此分支的支援。授權同上游，為 AGPL-3.0（見 [LICENCE](LICENCE)）。
-> 基於 RustDesk 1.5.3；官方原本的 README 請看[上游 1.5.3](https://github.com/rustdesk/rustdesk/blob/1.5.3/README.md)。
+> 基於 RustDesk 1.5.5（0.2.x 是 1.5.3）；官方原本的 README 請看[上游 1.5.5](https://github.com/rustdesk/rustdesk/blob/1.5.5/README.md)。
 
 ## 目錄
 
@@ -60,12 +60,12 @@
 
 ## 安裝
 
-到 [Releases](https://github.com/yeeN1234/Rustdesk-4-JetsonNano/releases) 下載 `rustdesk-<版本>-jetson-arm64.deb`，在 Nano 上：
+到 [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 下載 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `rustdesk-<版本>-jetson-arm64.deb`），在 Nano 上：
 
 ```bash
-sha256sum rustdesk-1.5.3-nano.0.2.15-jetson-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
-sudo apt install ./rustdesk-1.5.3-nano.0.2.15-jetson-arm64.deb
-systemctl is-active rustdesk                            # 顯示 active 即安裝成功
+sha256sum rustdesk-1.5.5-jetson.0.3.0-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
+sudo apt install ./rustdesk-1.5.5-jetson.0.3.0-arm64.deb
+systemctl is-active rustdesk                        # 顯示 active 即安裝成功
 ```
 
 - 檔名前的 `./` 不能省，否則 apt 會把它當成套件名稱去找。請用 `apt install`，不要用 `dpkg -i`。
@@ -73,8 +73,8 @@ systemctl is-active rustdesk                            # 顯示 active 即安�
 - 安裝後 `rustdesk` 系統服務會啟用並啟動，開機自動執行。
 - 依賴都是 L4T 映像內建的套件，離線也能安裝。
 - 移除：`sudo apt remove rustdesk`（`purge` 會一併刪除 `/root/.config/rustdesk`）。
-- 升級：下載新版 `.deb`，再執行一次同樣的 `apt install`。從 0.2.4 以前的版本升上來時會出現一行 `rm: cannot remove '/etc/systemd/system/rustdesk.service'`，是舊版自己的移除腳本印的，不影響結果；從 0.2.5 以後的版本升級不會出現。
-- 沒有自動更新，新版要自己到 Releases 下載。RustDesk 內建的更新檢查對象是官方版本，不是本專案（在 Nano 上的行為未驗證）；官方的 arm64 安裝包在 Ubuntu 18.04 上無法使用，請勿從那裡更新。
+- 升級：下載新版 `.deb`，再執行一次同樣的 `apt install`。從 0.2.4 以前的版本升上來時會出現一行 `rm: cannot remove '/etc/systemd/system/rustdesk.service'`，是舊版自己的移除腳本印的，不影響結果；從 0.2.5 以後的版本升級不會出現。升級時若有遠端連線，連線會中斷，而且客戶端不會自己連回（新的服務約 15 秒後才啟動），請重新連線。
+- 沒有自動更新，新版要自己到 Releases 下載。RustDesk 內建的更新檢查對象是官方版本，不是本專案（在 Nano 上的行為未驗證）；官方的 arm64 安裝包在 Ubuntu 18.04 上裝不起來，請勿從那裡更新。
 
 > [!IMPORTANT]
 > 用過本專案舊版（1.2.0 線）`install-permanent.sh` 的機器，先移除它留下的 systemd drop-in，否則服務仍會啟動舊執行檔：
@@ -103,11 +103,11 @@ sudo rustdesk --password <固定密碼>
 | **動畫游標** | `src/platform/linux.rs` | 忙碌游標（開程式時的箭頭加轉圈）改由 libXcursor 從游標主題逐格讀出。XFixes 只回報 1×1 空白影像，原本會讓滑鼠消失 | — |
 | **`--cm` 使用使用者的 HOME** | `src/platform/linux.rs` | 連線管理視窗改以 `sudo -H` 啟動；Ubuntu 18.04 的 sudo 否則沿用 `HOME=/root`，讀不到使用者設定（例如介面語言） | — |
 | **`sudo rustdesk` 使用 root 的 HOME** | `src/platform/linux.rs`、`src/core_main.rs` | Ubuntu 18.04 的 sudo 沿用使用者的 HOME，`sudo rustdesk --option`／`--password` 原本會在使用者的設定目錄留下 root 擁有的檔案；使用者身分的 `--server` 讀不到，之後設定不再存檔、固定密碼被拒 | — |
-| **`.deb` 依賴** | `jetson/scripts/build-deb.sh` | 只換掉官方安裝包的 `librustdesk.so`；拿掉 18.04 沒有的 `gstreamer1.0-pipewire` 與沒用到的 `curl` | — |
+| **`.deb` 依賴** | `jetson/scripts/build-deb.sh` | 只換掉官方安裝包的 `librustdesk.so`；拿掉 18.04 沒有的 `gstreamer1.0-pipewire`、沒用到的 `curl`，以及 1.5.5 新附的 `libdrmtap`（DRM 擷取用，要 GLIBC 2.34；本版沒有 DRM 擷取） | — |
 
 - 硬體編碼以 cargo feature `jetson` 開啟。沒有 L4T 的 GStreamer 編碼元件時自動改用軟體編碼。
 - 停用開關主要供測試。以系統服務執行時要設在服務的環境（`sudo systemctl edit rustdesk`），這種用法本版尚未實測。
-- 客戶端不需修改；以 Windows 官方 RustDesk 1.5.3 驗證。
+- 客戶端不需修改；以 Windows 官方 RustDesk 驗證，0.2.x 用 1.5.3，0.3.0 用 1.5.5。
 
 ## 實測結果
 
@@ -132,7 +132,8 @@ sudo rustdesk --password <固定密碼>
 | 0.2.11 以前 | 20～29 | X 只讀得到合成器一半的畫面 |
 | 0.2.12 | 31～33 | 擷取期間關掉 OpenGL 翻頁，每張畫面都讀得到 |
 | 0.2.13 | 37～45 | 另一個執行緒在編碼上一張的同時讀下一張 |
-| **0.2.14** | **35～46**（五次中三次 44～46） | X 通知畫面有變才讀；畫面靜止時 RustDesk 加 Xorg 的 CPU 由 83% 降到 17% |
+| 0.2.14 | 35～46（五次中三次 44～46） | X 通知畫面有變才讀；畫面靜止時 RustDesk 加 Xorg 的 CPU 由 83% 降到 17% |
+| **0.3.0** | **42～47**（五次都是） | 基底換成 RustDesk 1.5.5；擷取與編碼沒有改 |
 
 - 現在的限制是主迴圈（每圈約 22 ms：轉換加等待編碼，約 45 fps），以及較慢的那幾次合成器交給 X 的不同畫面張數（每秒 37～48 張）。
 - 要超過 30 fps 需把客戶端的自訂 FPS 調高，CPU 與頻寬隨之增加（這個測試約 6 Mbit/s）。
@@ -149,11 +150,11 @@ sudo rustdesk --password <固定密碼>
 - 由另一個執行緒在 X 通知有變時讀畫面（0.2.13、0.2.14）只在 GNOME 工作階段、1080p、硬體 H.265 測過，4K、登入畫面、Unity 工作階段與軟體編碼沒有測；沒通知的變化改回定時讀的那條路，測試中沒有觸發過。
 - release 設定關閉 LTO、`codegen-units=16`，與上游不同（4 GB 記憶體的限制）。
 - 系統服務：0.2.2 已實測 `.deb` 從 0.2.1 升級（不需下載套件）、服務啟用並執行、`--server` 與連線管理視窗以使用者身分和使用者的 HOME 啟動、`sudo rustdesk --option`／`--password` 設定成功。經服務以密碼連線後，H.264、H.265、VP8 都由硬體編碼，「自動」選 H.265；60 Hz 動態負載下 H.265 約 29 fps、每張約 14 ms，VP8 約 29 fps、約 16 ms，與以使用者身分直接執行時相同。上表其他數據與功能測試是以使用者身分直接執行量得。
-- 未驗證：登入畫面（尚未登入桌面時）連線、重開機後自動連線。硬體編碼出錯只用注入的故障測過（編碼器層級與客戶端連線，見 [BUILD-1.5.3.md](jetson/BUILD-1.5.3.md#測試回退路徑)）；未量測：端到端延遲、客戶端解碼負擔、畫質比較、長時間穩定度、功耗。
+- 登入畫面：0.3.0 實測登出後約 5 秒客戶端自己連回登入畫面（硬體 H.265），登入後約 1.5 秒連回桌面。未驗證：開機後還沒有人登入時連線、重開機後自動連線。硬體編碼出錯只用注入的故障測過（編碼器層級與客戶端連線，見 [BUILD.md](jetson/BUILD.md#測試回退路徑)）；未量測：端到端延遲、客戶端解碼負擔、畫質比較、長時間穩定度、功耗。
 
 ## 從原始碼建置
 
-在 Nano 上編譯 `librustdesk.so`，或在 x86_64 電腦上用 Docker 交叉編譯（`jetson/cross/`），再用 `jetson/scripts/build-deb.sh` 換進官方安裝包。步驟見 [jetson/BUILD-1.5.3.md](jetson/BUILD-1.5.3.md)。一次完整的主程式重編約 20 分鐘（`--jobs 2`）。
+在 Nano 上編譯 `librustdesk.so`，或在 x86_64 電腦上用 Docker 交叉編譯（`jetson/cross/`），再用 `jetson/scripts/build-deb.sh` 換進官方安裝包。步驟見 [jetson/BUILD.md](jetson/BUILD.md)，包括 Flutter 橋接程式碼的產生方式（每換一次官方版本都要重新產生）。一次完整的主程式重編約 20 分鐘（`--jobs 2`）。
 
 ## 系統調校
 
@@ -195,15 +196,15 @@ sudo jetson/scripts/install-cjk-font.sh ~/rustdesk-cjk-font
 |---|---|
 | `libs/scrap/src/common/jetson.rs` | Tegra 硬體編碼 |
 | `libs/scrap/src/x11/flipping.rs`、`ahead.rs`、`repaint.rs` | 擷取畫面：關 OpenGL 翻頁、畫面有變才讀、補畫 |
-| `jetson/BUILD-1.5.3.md` | 建置、打包與回退測試 |
+| `jetson/BUILD.md` | 建置、打包與回退測試 |
 | `jetson/scripts/` | 打包（`build-deb.sh`）、量測、中文字型 |
 | `jetson/archive-1.2.0/` | 舊版（1.2.0 線、0.1.x）的文件、補丁、腳本與量測記錄 |
 | `CHANGELOG.md`、`VERSION` | 本專案的修改紀錄與版本號 |
 
 ## 版本號
 
-`官方版本-nano.自己的版本`，例如 `1.5.3-nano.0.2.15`：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的 1.5.3（連線協商用）。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-JetsonNano/releases/tag/v0.1.2)。
+`官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.3.0`（0.2.15 以前是 `-nano.`，例如 `1.5.3-nano.0.2.15`）：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的版本（1.5.5，連線協商用）。0.3.0 起 repo 由 `Rustdesk-4-JetsonNano` 改名為 `Rustdesk-4-Jetson`，舊網址會自動轉過去。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2)。
 
 ## 星星數變化
 
-[![Star History Chart](https://api.star-history.com/svg?repos=yeeN1234/Rustdesk-4-JetsonNano&type=Date)](https://star-history.com/#yeeN1234/Rustdesk-4-JetsonNano&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=yeeN1234/Rustdesk-4-Jetson&type=Date)](https://star-history.com/#yeeN1234/Rustdesk-4-Jetson&Date)

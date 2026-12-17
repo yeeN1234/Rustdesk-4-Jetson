@@ -83,7 +83,7 @@ ln -sf cc tools/aarch64-linux-gnu-gcc && ln -sf cc tools/aarch64-linux-gnu-g++
 ## 打包 .deb
 
 ```bash
-bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.3.0 out/
+bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.3.1 out/
 ```
 
 腳本只換掉官方安裝包裡的 `librustdesk.so`、改寫 control（版本、說明、依賴），systemd 服務沿用官方；
@@ -91,7 +91,9 @@ bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/libli
 依賴拿掉了 18.04 沒有的 `gstreamer1.0-pipewire`（只有 Wayland 擷取用得到）與程式沒有呼叫的 `curl`，
 加上函式庫實際連結到的 GStreamer、PulseAudio、libXtst、libXcursor，在一般 L4T 映像上不必連網就能安裝。
 官方 1.5.5 起附 DRM 擷取用的 `usr/lib/rustdesk/libdrmtap.so*`（要 GLIBC 2.34），本版沒有開 `drm` 功能、不會載入它，打包時拿掉；
-傳入的函式庫若含 `drmtap` 字串，腳本會停下。產出的檔名是 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `…-jetson-arm64.deb`）。
+傳入的函式庫若含 `drmtap` 字串，腳本會停下。
+0.3.1 起升級時不先停服務：`prerm` 在升級時不動作、`preinst` 在升級時不停服務、`postinst` 最後用 `systemctl restart`，
+遠端連線只在安裝的最後一步中斷一兩秒，客戶端會自己連回（從沒有這項修改的版本升上來的那一次除外）。產出的檔名是 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `…-jetson-arm64.deb`）。
 
 ## 執行期開關
 

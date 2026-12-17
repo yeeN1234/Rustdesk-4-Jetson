@@ -107,6 +107,8 @@ RUSTDESK_JETSON_FAULT=h265:init  ...   # 建立 H.265 編碼器時失敗
 RUSTDESK_JETSON_FAULT=h265:300   ...   # 第 300 張起編碼失敗
 RUSTDESK_JETSON_FAULT=vp8:init   ...   # 也可用 vp8、h264
 RUSTDESK_JETSON_FAULT=h265:delay1000 ...  # 每個編碼流程的第一張晚 1000 ms 才出來
+RUSTDESK_JETSON_FAULT=h265:every20 ...    # 每第 20 張失敗一次（0.2.15 起）
+RUSTDESK_JETSON_FAULT=h265:slow800@30 ... # 第 30 張晚 800 ms 才出來（0.2.15 起）
 ```
 
 這個開關只供測試，發行版不包含。
@@ -118,3 +120,9 @@ RUSTDESK_JETSON_FAULT=h265:delay1000 ...  # 每個編碼流程的第一張晚 10
 2026-12-07 以 1.5.3-nano.0.2.3 的 `jetson-fault-test` 版加 `RUSTDESK_JETSON_FAULT=h265:init`，以使用者身分執行 `--server`，
 用 Windows 1.5.3 客戶端（偏好 H.265）實際連線：日誌出現 `Jetson H.264/H.265 initialization failed, using VP8`，之後改由硬體 VP8 編碼，
 整段連線只建立這兩次編碼器，沒有 `switch due to codec changed`（0.2.2 會多重建一次）。
+
+2026-12-11 以 0.2.15 的修改（測試包 1.5.3-nano.0.2.14.1）測「先重建再停用」。編碼器層級 21 個情境（H.265、H.264、VP8 各七種）都照設計：
+`slow800@30` 等到那張、不重建；`slow2500@30` 在 2 秒時重建，重編的那張是關鍵幀；`every40` 每次都重建後繼續用；`every20` 重建 2 次後
+第 3 次改用下一種；`delay2500`（每條流程都卡住）約 4.6 秒後改用下一種；`every400` 測 160 秒、重建 3 次，60 秒內沒有超過 2 次，繼續使用。
+經客戶端連線（Windows 1.5.3、H.265、`h265:every900`、60 Hz 動畫 80 秒）：日誌出現兩次 `H.265 failed, restarting it` 與
+`H.265 restarted, still in use`，第三次改用硬體 VP8，連線沒有中斷。

@@ -23,6 +23,9 @@ pub mod linux;
 #[cfg(target_os = "linux")]
 pub mod gtk_sudo;
 
+#[cfg(all(target_os = "linux", feature = "jetson"))]
+pub mod jetson_clocks;
+
 #[cfg(target_os = "android")]
 pub mod android_log;
 

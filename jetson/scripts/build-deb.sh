@@ -1,5 +1,5 @@
 #!/bin/bash
-# 由官方 RustDesk arm64 安裝包加上為 Jetson 編譯的 librustdesk.so，做出 Jetson 用的 .deb（目前只在 Jetson Nano、L4T R32.7 驗證過）。
+# 由官方 RustDesk arm64 安裝包加上為 Jetson 編譯的 librustdesk.so，做出 Jetson 用的 .deb（在 Jetson Nano L4T R32.7 與 Jetson Orin NX L4T R36.4 驗證過）。
 #
 # 用法：build-deb.sh <官方.deb> <liblibrustdesk.so> <版本> [輸出目錄]
 # 例：  build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.3.0 out
@@ -94,11 +94,13 @@ Source: https://github.com/yeeN1234/Rustdesk-4-Jetson
 librustdesk.so is rebuilt for L4T R32.7 (Ubuntu 18.04, GLIBC 2.27) with Tegra
 hardware encoding (nvv4l2vp8enc / nvv4l2h264enc / nvv4l2h265enc through GStreamer);
 the user interface files are those of the official RustDesk $upstream arm64 package.
+Tested on the Jetson Nano (L4T R32.7) and the Jetson Orin NX (L4T R36.4).
 
 Runtime switches (environment of the rustdesk service):
   RUSTDESK_JETSON_VP8=0       VP8 uses libvpx instead of the hardware encoder
   RUSTDESK_JETSON_H26X=0      do not offer H.264 / H.265
   RUSTDESK_MOUSE_COALESCE=0   do not coalesce queued mouse moves
+  RUSTDESK_JETSON_CLOCKS=0    do not raise the encoder clocks while encoding (Orin NX)
 EOF
 chmod 0644 "$doc/README.jetson"
 
@@ -118,6 +120,7 @@ Description: RustDesk $upstream remote desktop, Jetson build (unofficial)
  Official RustDesk $upstream user interface with librustdesk.so rebuilt for
  L4T R32.7 (Ubuntu 18.04), using the Tegra hardware encoders for VP8, H.264
  and H.265, coalescing queued mouse moves and showing animated cursors.
+ Tested on the Jetson Nano (L4T R32.7) and the Jetson Orin NX (L4T R36.4).
  Without the L4T GStreamer encoders it falls back to software encoding.
 EOF
 

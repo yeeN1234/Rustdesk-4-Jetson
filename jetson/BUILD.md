@@ -3,6 +3,7 @@
 適用：Jetson Nano、L4T R32.7.x（Ubuntu 18.04、GLIBC 2.27）。官方的 arm64 安裝包在這個系統上裝不起來（依賴 18.04 沒有的
 `gstreamer1.0-pipewire`；1.5.3 硬裝上去，`librustdesk.so` 也會因 `undefined symbol: fcntl64` 載入失敗），也沒有 Tegra 硬體編碼，
 所以只重編這個函式庫，介面沿用官方安裝包裡的 Flutter 檔案。0.2.x 以官方 1.5.3 為基底，0.3.0 起是 1.5.5。
+0.4.0 起同一個安裝包也能裝在 Jetson Orin NX（JetPack 6.2.1、L4T R36.4、Ubuntu 22.04）上，不必另外編；函式庫只需要 GLIBC 2.27。
 
 只是要安裝的話不必自己編，直接用 Releases 頁面的 `.deb`。
 
@@ -83,7 +84,7 @@ ln -sf cc tools/aarch64-linux-gnu-gcc && ln -sf cc tools/aarch64-linux-gnu-g++
 ## 打包 .deb
 
 ```bash
-bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.3.1 out/
+bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.4.0 out/
 ```
 
 腳本只換掉官方安裝包裡的 `librustdesk.so`、改寫 control（版本、說明、依賴），systemd 服務沿用官方；
@@ -103,6 +104,7 @@ bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/libli
 - `RUSTDESK_X11_NO_FLIP=0`：擷取畫面期間不關 OpenGL 翻頁（X 只讀得到合成器一半的畫面，改用下面的補畫）
 - `RUSTDESK_X11_REPAINT_NUDGE=0`：不做補畫（只在翻頁關不掉、或設了 `RUSTDESK_X11_NO_FLIP=0` 時才會用到；合成器出一張後再讓它出一張，讓 X 讀得到最新畫面）
 - `RUSTDESK_X11_CAPTURE_AHEAD=0`：不另開執行緒讀畫面（讀畫面、轉換、編碼依序執行，畫面沒變也照幀率讀）
+- `RUSTDESK_JETSON_CLOCKS=0`：連線編碼時不調高編碼器（NVENC）與影像合成器（VIC）的最低時脈（0.4.0 起；只在 devfreq 有 `.nvenc` 節點的機型啟用，例如 Orin NX，Nano 沒有）。這個變數由服務本身讀取
 
 以系統服務執行時，這些變數要加在服務的環境（例如 `systemctl edit rustdesk` 加 `Environment=...`）。
 

@@ -17,8 +17,22 @@
 //! comes in and no picture is waiting to be taken; while one is waiting, the newer one is read
 //! shortly before the caller is expected back, going by its previous interval.
 //! An unchanged screen is not read at all, except for a check every CHECK_EVERY: should those
-//! checks find changes that were not reported, or should there be no DAMAGE extension, the reads
-//! are timed by the caller's interval alone, as they were before reports were used.
+//! checks find changes that were not reported, UNREPORTED_LIMIT within UNREPORTED_WINDOW, or
+//! should there be no DAMAGE extension, the reads are timed by the caller's interval alone, as
+//! they were before reports were used.
+//!
+//! Some drivers report a change before the screen is finished. On a Jetson Orin NX (JetPack
+//! 6.2.1, GNOME 42) a read at once after a report was still changing in 2 ms in most frames, and
+//! up to 32 ms later under load, with no further report; the checks then found the rest and the
+//! reports were given up within a minute. On a Jetson Nano that never happened. So once a check
+//! finds such a change, the screen is read AFTER_REPORT after a report rather than at once, and
+//! again AFTER_REPORT later should that read find nothing new; a picture that changed is read again
+//! SETTLE after its read, unless a report comes first, and twice and four times as long after that
+//! while it keeps changing. A 60 Hz animation, drawn 59 times a second, gave 33 new pictures a
+//! second read at once and 59 read this way, at 62 reads a second. Re-reads after a change: 2 a
+//! second at 16 ms, 26 at 8 ms, which kept X busy enough to cost frames. A large change (a window
+//! opening or closing) can still be found by a check now and then. The process remembers this for
+//! later captures.
 //!
 //! `RUSTDESK_X11_CAPTURE_AHEAD=0` turns all of this off.
 
@@ -29,8 +43,12 @@ use super::repaint::{
 };
 use hbb_common::{libc, log};
 use std::{
+    collections::VecDeque,
     io, ptr, slice,
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Condvar, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -44,10 +62,19 @@ const MAX_INTERVAL: Duration = Duration::from_millis(250);
 const MIN_GAP: Duration = Duration::from_millis(8);
 // Without a report, the screen is still read this often,
 const CHECK_EVERY: Duration = Duration::from_millis(250);
-// and after this many changes found that way, reports are no longer relied on.
-const UNREPORTED_LIMIT: u32 = 3;
+// and after this many changes found that way within the window, reports are no longer relied on.
+const UNREPORTED_LIMIT: usize = 3;
+const UNREPORTED_WINDOW: Duration = Duration::from_secs(60);
 // A change found that way still counts as reported if its report arrives within this.
 const REPORT_GRACE: Duration = Duration::from_millis(50);
+// Where reports come before the screen is finished: a changed picture is read again this long
+// after its read, then twice and four times as long, until a report comes or it stays the same.
+const SETTLE: Duration = Duration::from_millis(16);
+const SETTLE_STEPS: u32 = 3;
+// There also: how long after a report the screen is read, and read again if it had not changed.
+const AFTER_REPORT: Duration = Duration::from_millis(4);
+// Reports have come before the screen was finished in this process.
+static EARLY_REPORTS: AtomicBool = AtomicBool::new(false);
 // A waiting picture older than this is not handed out while a newer one is on its way.
 const MAX_STALE: Duration = Duration::from_millis(25);
 const SEGMENTS: usize = 3;
@@ -137,6 +164,7 @@ struct State {
     // Since the last report in the log:
     reads: u32,
     new: u32,
+    rereads: u32,
     unreported: u32,
     read_us: u64,
 }
@@ -250,9 +278,17 @@ impl Reader {
         let fd = xcb_get_file_descriptor(self.c);
         let mut last_start: Option<Instant> = None;
         let mut last_end = Instant::now();
-        let mut unreported = 0u32;
+        // When the checks found changes without a report, within UNREPORTED_WINDOW.
+        let mut unreported: VecDeque<Instant> = VecDeque::new();
         // A change found without a report, and when; its report may still be on its way.
         let mut suspect: Option<Instant> = None;
+        // Where reports come early (see SETTLE): the next read again, whether it follows a change
+        // and how many came before it since, and whether the read about to start is one of those.
+        let mut settle = EARLY_REPORTS.load(Ordering::Relaxed);
+        let mut reread: Option<Instant> = None;
+        let mut after_change = false;
+        let mut step = 0u32;
+        let mut rereading = false;
         loop {
             // First what xcb already holds: a reply read from the socket brings events with it,
             // which the socket then no longer announces.
@@ -273,17 +309,46 @@ impl Reader {
                 state.dirty = true;
                 state.dirty_since.get_or_insert(now);
                 suspect = None;
+                reread = None;
+                rereading = false;
             }
             if suspect.map(|t| now >= t + REPORT_GRACE).unwrap_or(false) {
                 suspect = None;
-                unreported += 1;
                 state.unreported += 1;
-                if unreported >= UNREPORTED_LIMIT && state.events {
-                    state.events = false;
-                    log::warn!(
-                        "X11 capture: {} changes of the screen were not reported, reads are timed by the capture loop from now on",
-                        unreported
+                if !settle && state.events {
+                    settle = true;
+                    EARLY_REPORTS.store(true, Ordering::Relaxed);
+                    log::info!(
+                        "X11 capture: the screen changed after its report, a changed picture is read again shortly after from now on"
                     );
+                } else if state.events {
+                    unreported.push_back(now);
+                    while unreported
+                        .front()
+                        .map(|t| now.duration_since(*t) > UNREPORTED_WINDOW)
+                        .unwrap_or(false)
+                    {
+                        unreported.pop_front();
+                    }
+                    if unreported.len() >= UNREPORTED_LIMIT {
+                        state.events = false;
+                        reread = None;
+                        log::warn!(
+                            "X11 capture: {} changes of the screen were not reported within {}s, reads are timed by the capture loop from now on",
+                            unreported.len(),
+                            UNREPORTED_WINDOW.as_secs()
+                        );
+                    }
+                }
+            }
+            if let Some(t) = reread {
+                if now + Duration::from_micros(200) >= t {
+                    reread = None;
+                    if state.events && !state.dirty {
+                        state.dirty = true;
+                        state.dirty_since.get_or_insert(t);
+                        rereading = true;
+                    }
                 }
             }
             // When to read, and whether that read is the check without a report.
@@ -303,7 +368,19 @@ impl Reader {
             } else {
                 (state.not_before.unwrap_or(now + WAIT), false)
             };
+            // Where reports come early, not at once after one.
+            let at = match state.dirty_since {
+                Some(t) if settle && state.events && state.dirty && !rereading => {
+                    at.max(t + AFTER_REPORT)
+                }
+                _ => at,
+            };
             let at = suspect.map(|t| at.min(t + REPORT_GRACE)).unwrap_or(at);
+            // A re-read still to come is waited for; one that is due made the screen dirty above.
+            let (at, check) = match reread {
+                Some(t) if t < at => (t, false),
+                _ => (at, check),
+            };
             if at > now + Duration::from_micros(200) {
                 drop(state);
                 self.sleep(fd, at - now);
@@ -325,6 +402,7 @@ impl Reader {
             state.dirty = false;
             state.not_before = None;
             state.reading = true;
+            let was_reread = std::mem::replace(&mut rereading, false);
             drop(state);
 
             let started = Instant::now();
@@ -337,12 +415,26 @@ impl Reader {
             if check && changed && !late {
                 suspect = Some(done);
             }
+            if settle && !check {
+                if changed {
+                    step = if was_reread && after_change { step + 1 } else { 0 };
+                    after_change = true;
+                    reread = (step < SETTLE_STEPS).then(|| done + SETTLE * (1 << step));
+                } else if !was_reread {
+                    // The change reported is not on the screen yet.
+                    after_change = false;
+                    reread = Some(done + AFTER_REPORT);
+                } else {
+                    reread = None;
+                }
+            }
 
             let mut state = self.shared.state.lock().unwrap();
             state.reading = false;
             state.took = done - started;
             state.reads += 1;
             state.new += changed as u32;
+            state.rereads += was_reread as u32;
             state.read_us += state.took.as_micros() as u64;
             if late {
                 state.dirty = true;
@@ -528,10 +620,11 @@ impl Ahead {
             return;
         }
         log::info!(
-            "X11 capture ({}): {} reads ({} new, {} unreported) and {} handed out in {:.1}s, read avg {:.1} ms, waited avg {:.1} ms, age avg {:.1} ms, {} waited for a newer one",
+            "X11 capture ({}): {} reads ({} new, {} again after a change, {} unreported) and {} handed out in {:.1}s, read avg {:.1} ms, waited avg {:.1} ms, age avg {:.1} ms, {} waited for a newer one",
             if state.events { "on reports" } else { "timed" },
             state.reads,
             state.new,
+            state.rereads,
             state.unreported,
             self.taken,
             secs.as_secs_f64(),
@@ -542,6 +635,7 @@ impl Ahead {
         );
         state.reads = 0;
         state.new = 0;
+        state.rereads = 0;
         state.unreported = 0;
         state.read_us = 0;
         self.taken = 0;

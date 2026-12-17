@@ -2,15 +2,15 @@
 
 # RustDesk for Jetson Nano
 
-**Official RustDesk 1.5.3, running on the Jetson Nano with Tegra hardware encoding**<br>
-One `.deb` to install · hardware VP8 / H.264 / H.265 · 35–46 fps of 1080p animation · no CPU wasted on an unchanged screen
+**Official RustDesk 1.5.5, running on the Jetson Nano with Tegra hardware encoding**<br>
+One `.deb` to install · hardware VP8 / H.264 / H.265 · 42–47 fps of 1080p animation · no CPU wasted on an unchanged screen
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENCE)
 [![Platform: Jetson Nano](https://img.shields.io/badge/platform-Jetson%20Nano-76B900?logo=nvidia&logoColor=white)](#measured-results)
 [![L4T R32.7](https://img.shields.io/badge/L4T-R32.7%20(Ubuntu%2018.04)-76B900)](#measured-results)
-[![Upstream: RustDesk 1.5.3](https://img.shields.io/badge/upstream-RustDesk%201.5.3-orange?logo=rust)](https://github.com/rustdesk/rustdesk/tree/1.5.3)
-[![Release](https://img.shields.io/github/v/release/yeeN1234/Rustdesk-4-JetsonNano?include_prereleases)](https://github.com/yeeN1234/Rustdesk-4-JetsonNano/releases)
-[![GitHub stars](https://img.shields.io/github/stars/yeeN1234/Rustdesk-4-JetsonNano?style=flat&logo=github)](https://github.com/yeeN1234/Rustdesk-4-JetsonNano/stargazers)
+[![Upstream: RustDesk 1.5.5](https://img.shields.io/badge/upstream-RustDesk%201.5.5-orange?logo=rust)](https://github.com/rustdesk/rustdesk/tree/1.5.5)
+[![Release](https://img.shields.io/github/v/release/yeeN1234/Rustdesk-4-Jetson?include_prereleases)](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases)
+[![GitHub stars](https://img.shields.io/github/stars/yeeN1234/Rustdesk-4-Jetson?style=flat&logo=github)](https://github.com/yeeN1234/Rustdesk-4-Jetson/stargazers)
 
 **English** · [繁體中文](README.zh-TW.md)
 
@@ -18,10 +18,10 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 35–46 fps of 1080p an
 
 ## Highlights
 
-- The official RustDesk 1.5.3 arm64 package **does not work** on the Jetson Nano (L4T R32.7, Ubuntu 18.04, GLIBC 2.27):
-  it depends on `gstreamer1.0-pipewire`, which 18.04 does not have, and even when forced in, `librustdesk.so` fails to load with `undefined symbol: fcntl64`.
-- This project rebuilds `librustdesk.so` for the Nano's system (Ubuntu 18.04), adds Tegra hardware encoding, keeps the official 1.5.3 user interface, and ships it as an installable `.deb`.
-- Measured with 0.2.14 at 1080p, GNOME desktop, hardware H.265 (0.2.15 changes only what happens when the hardware encoder fails):
+- The official RustDesk arm64 package **does not install** on the Jetson Nano (L4T R32.7, Ubuntu 18.04, GLIBC 2.27):
+  it depends on `gstreamer1.0-pipewire`, which 18.04 does not have. With 1.5.3, even when forced in, `librustdesk.so` failed to load with `undefined symbol: fcntl64` (not tried with 1.5.5). It has no Tegra hardware encoding either.
+- This project rebuilds `librustdesk.so` for the Nano's system (Ubuntu 18.04), adds Tegra hardware encoding, keeps the official 1.5.5 user interface, and ships it as an installable `.deb`.
+- Measured with 0.2.14 at 1080p, GNOME desktop, hardware H.265 (0.2.15 changes only what happens when the hardware encoder fails; 0.3.0, based on RustDesk 1.5.5, ran the animation at 42–47 fps and used 8.5% CPU on an unchanged screen):
 
 | Situation | Result |
 |---|---|
@@ -45,7 +45,7 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 35–46 fps of 1080p an
 
 > [!NOTE]
 > Not affiliated with or supported by RustDesk. Licensed under AGPL-3.0, same as upstream (see [LICENCE](LICENCE)).
-> Based on RustDesk 1.5.3; for the original README, see [upstream at 1.5.3](https://github.com/rustdesk/rustdesk/blob/1.5.3/README.md).
+> Based on RustDesk 1.5.5 (0.2.x: 1.5.3); for the original README, see [upstream at 1.5.5](https://github.com/rustdesk/rustdesk/blob/1.5.5/README.md).
 
 ## Contents
 
@@ -60,12 +60,12 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 35–46 fps of 1080p an
 
 ## Install
 
-Download `rustdesk-<version>-jetson-arm64.deb` from [Releases](https://github.com/yeeN1234/Rustdesk-4-JetsonNano/releases), then on the Nano:
+Download `rustdesk-<version>-arm64.deb` (up to 0.2.15: `rustdesk-<version>-jetson-arm64.deb`) from [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases), then on the Nano:
 
 ```bash
-sha256sum rustdesk-1.5.3-nano.0.2.15-jetson-arm64.deb    # compare with SHA256SUMS from the release (optional)
-sudo apt install ./rustdesk-1.5.3-nano.0.2.15-jetson-arm64.deb
-systemctl is-active rustdesk                            # prints "active" when the install worked
+sha256sum rustdesk-1.5.5-jetson.0.3.0-arm64.deb    # compare with SHA256SUMS from the release (optional)
+sudo apt install ./rustdesk-1.5.5-jetson.0.3.0-arm64.deb
+systemctl is-active rustdesk                        # prints "active" when the install worked
 ```
 
 - Keep the `./` in front of the file name, or apt looks for a package of that name. Use `apt install`, not `dpkg -i`.
@@ -73,8 +73,8 @@ systemctl is-active rustdesk                            # prints "active" when t
 - The `rustdesk` system service is enabled and started, so it runs at every boot.
 - All dependencies ship with the stock L4T image, so it installs offline.
 - Remove with `sudo apt remove rustdesk` (`purge` also deletes `/root/.config/rustdesk`).
-- To upgrade, download the new `.deb` and run the same `apt install` again. Upgrading from 0.2.4 or older prints one line, `rm: cannot remove '/etc/systemd/system/rustdesk.service'`, from the old version's own removal script; it does not affect the result, and upgrades from 0.2.5 or later do not print it.
-- There is no automatic update; get new versions from Releases. RustDesk's built-in update check looks at official releases, not this project (its behaviour on the Nano is untested), and the official arm64 package does not work on Ubuntu 18.04, so do not update from there.
+- To upgrade, download the new `.deb` and run the same `apt install` again. Upgrading from 0.2.4 or older prints one line, `rm: cannot remove '/etc/systemd/system/rustdesk.service'`, from the old version's own removal script; it does not affect the result, and upgrades from 0.2.5 or later do not print it. A remote session open during the upgrade ends, and the client does not reconnect by itself (the new service starts about 15 s later); connect again.
+- There is no automatic update; get new versions from Releases. RustDesk's built-in update check looks at official releases, not this project (its behaviour on the Nano is untested), and the official arm64 package does not install on Ubuntu 18.04, so do not update from there.
 
 > [!IMPORTANT]
 > If you used `install-permanent.sh` from this project's old 1.2.0 line, remove its systemd drop-in first, or the service keeps starting the old binary:
@@ -103,11 +103,11 @@ With 0.2.1 these commands left root-owned files in the user's config directory; 
 | **Animated cursors** | `src/platform/linux.rs` | Busy pointers (the arrow-and-spinner shown while an app starts) are read frame by frame from the cursor theme through libXcursor. XFixes reports them as a blank 1×1 image, which made the pointer vanish | — |
 | **`--cm` runs with the user's HOME** | `src/platform/linux.rs` | The connection manager is started with `sudo -H`; Ubuntu 18.04's sudo otherwise keeps `HOME=/root`, so it could not read the user's settings (such as the UI language) | — |
 | **`sudo rustdesk` uses root's HOME** | `src/platform/linux.rs`, `src/core_main.rs` | Ubuntu 18.04's sudo keeps the user's HOME, so `sudo rustdesk --option` / `--password` used to leave root-owned files in the user's config directory; the `--server` running as the user could not read them, stopped saving settings and rejected the permanent password | — |
-| **`.deb` dependencies** | `jetson/scripts/build-deb.sh` | Only `librustdesk.so` of the official package is replaced; `gstreamer1.0-pipewire` (missing on 18.04) and the unused `curl` are dropped | — |
+| **`.deb` dependencies** | `jetson/scripts/build-deb.sh` | Only `librustdesk.so` of the official package is replaced; `gstreamer1.0-pipewire` (missing on 18.04) and the unused `curl` are dropped, and so is `libdrmtap` (DRM capture, new in 1.5.5, needs GLIBC 2.34; this build has no DRM capture) | — |
 
 - Hardware encoding is behind the `jetson` cargo feature. Without the L4T GStreamer encoders it falls back to software encoding.
 - The disable switches are mainly for testing. For the system service they have to be set in the service environment (`sudo systemctl edit rustdesk`); that has not been tested with this version.
-- The client needs no changes; verified with the official Windows RustDesk 1.5.3 client.
+- The client needs no changes; verified with the official Windows RustDesk client, 1.5.3 for 0.2.x and 1.5.5 for 0.3.0.
 
 ## Measured results
 
@@ -132,7 +132,8 @@ With 0.2.1 these commands left root-owned files in the user's config directory; 
 | up to 0.2.11 | 20–29 | X returned only every second frame the compositor presented |
 | 0.2.12 | 31–33 | OpenGL flipping off while the screen is captured, every frame readable |
 | 0.2.13 | 37–45 | A second thread reads the screen while the previous picture is encoded |
-| **0.2.14** | **35–46** (three of five runs at 44–46) | The screen is read when X reports a change; with an unchanged screen, RustDesk plus Xorg went from 83% to 17% of a core |
+| 0.2.14 | 35–46 (three of five runs at 44–46) | The screen is read when X reports a change; with an unchanged screen, RustDesk plus Xorg went from 83% to 17% of a core |
+| **0.3.0** | **42–47** (all five runs) | Based on RustDesk 1.5.5; capture and encoding unchanged |
 
 - What limits it now is the main loop (about 22 ms: conversion plus waiting for the encoder, about 45 fps) and, in the slower runs, the number of different pictures the compositor gives X (37–48 a second).
 - Frame rates above 30 need the client's custom FPS raised, and cost CPU and bandwidth accordingly (about 6 Mbit/s in this test).
@@ -149,11 +150,11 @@ With 0.2.1 these commands left root-owned files in the user's config directory; 
 - Reading the screen on a second thread when X reports a change (0.2.13, 0.2.14) is tested in a GNOME session at 1080p with hardware H.265 only, not at 4K, at the login screen, in a Unity session or with the software codecs; the timed fallback for unreported changes was not triggered in testing.
 - The release profile disables LTO and uses `codegen-units=16`, unlike upstream (4 GB of memory).
 - System service: with 0.2.2 it is tested that the `.deb` upgrades from 0.2.1 without downloads, that the service is enabled and runs, that `--server` and the connection manager start as the desktop user with the user's HOME, and that `sudo rustdesk --option` / `--password` work. In a password-authorized session through the service, H.264, H.265 and VP8 are all hardware-encoded and "Auto" picks H.265; under the 60 Hz workload H.265 runs at about 29 fps with ~14 ms per frame and VP8 at about 29 fps with ~16 ms, the same as when run directly as the desktop user. The other figures and feature tests above come from running it directly as the desktop user.
-- Not verified: connecting at the login screen (before anyone logs in), reconnecting after a reboot. Hardware-encoder failures are tested only with injected faults, at the encoder level and in a client session (see [BUILD-1.5.3.md](jetson/BUILD-1.5.3.md)). Not measured: end-to-end latency, client decoding load, image quality, long-term stability, power.
+- Login screen: with 0.3.0, after a logout the client reconnects to the login screen by itself in about 5 s (hardware H.265), and to the desktop about 1.5 s after logging in. Not verified: connecting right after boot before anyone has logged in, reconnecting after a reboot. Hardware-encoder failures are tested only with injected faults, at the encoder level and in a client session (see [BUILD.md](jetson/BUILD.md)). Not measured: end-to-end latency, client decoding load, image quality, long-term stability, power.
 
 ## Build from source
 
-Build `librustdesk.so` on the Nano, or cross-compile it on an x86_64 PC with Docker (`jetson/cross/`), then swap it into the official package with `jetson/scripts/build-deb.sh`. Steps (in Chinese) are in [jetson/BUILD-1.5.3.md](jetson/BUILD-1.5.3.md). A full rebuild of the main crate takes about 20 minutes with `--jobs 2`.
+Build `librustdesk.so` on the Nano, or cross-compile it on an x86_64 PC with Docker (`jetson/cross/`), then swap it into the official package with `jetson/scripts/build-deb.sh`. Steps (in Chinese) are in [jetson/BUILD.md](jetson/BUILD.md), including how to generate the Flutter bridge files, which have to be regenerated for every upstream version. A full rebuild of the main crate takes about 20 minutes with `--jobs 2`.
 
 ## Tuning
 
@@ -195,15 +196,15 @@ Side effect: other programs that ask for Cantarell get this font. Undo with `sud
 |---|---|
 | `libs/scrap/src/common/jetson.rs` | Tegra hardware encoding |
 | `libs/scrap/src/x11/flipping.rs`, `ahead.rs`, `repaint.rs` | Screen capture: OpenGL flipping off, reading only when the screen changed, the repaint fallback |
-| `jetson/BUILD-1.5.3.md` | Build, packaging and fallback testing |
+| `jetson/BUILD.md` | Build, packaging and fallback testing |
 | `jetson/scripts/` | Packaging (`build-deb.sh`), measurement, CJK font |
 | `jetson/archive-1.2.0/` | Documents, patches, scripts and logs of the old 1.2.0 line (0.1.x) |
 | `CHANGELOG.md`, `VERSION` | This project's change log and version |
 
 ## Versioning
 
-`<upstream version>-nano.<own version>`, for example `1.5.3-nano.0.2.15`: the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official 1.5.3, which peers use during negotiation. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-JetsonNano/releases/tag/v0.1.2).
+`<upstream version>-jetson.<own version>`, for example `1.5.5-jetson.0.3.0` (up to 0.2.15: `-nano.`, for example `1.5.3-nano.0.2.15`): the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official one (1.5.5), which peers use during negotiation. With 0.3.0 the repository was renamed from `Rustdesk-4-JetsonNano` to `Rustdesk-4-Jetson`; old links redirect. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2).
 
 ## Star history
 
-[![Star History Chart](https://api.star-history.com/svg?repos=yeeN1234/Rustdesk-4-JetsonNano&type=Date)](https://star-history.com/#yeeN1234/Rustdesk-4-JetsonNano&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=yeeN1234/Rustdesk-4-Jetson&type=Date)](https://star-history.com/#yeeN1234/Rustdesk-4-Jetson&Date)

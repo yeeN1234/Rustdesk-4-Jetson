@@ -1,8 +1,8 @@
 #!/bin/bash
-# 由官方 RustDesk arm64 安裝包加上為 Jetson 編譯的 librustdesk.so，做出 Jetson Nano 用的 .deb。
+# 由官方 RustDesk arm64 安裝包加上為 Jetson 編譯的 librustdesk.so，做出 Jetson 用的 .deb（目前只在 Jetson Nano、L4T R32.7 驗證過）。
 #
 # 用法：build-deb.sh <官方.deb> <liblibrustdesk.so> <版本> [輸出目錄]
-# 例：  build-deb.sh rustdesk-1.5.3-aarch64.deb target/release/liblibrustdesk.so 1.5.3-nano.0.2.1 out
+# 例：  build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.3.0 out
 #
 # 只換掉 usr/share/rustdesk/lib/librustdesk.so、改寫 control，其餘檔案沿用官方安裝包；
 # 安裝腳本也沿用，只改 prerm、preinst、postinst 共四行，收掉升級時多餘的訊息。
@@ -19,10 +19,10 @@ version=$3
 out=${4:-.}
 
 case $version in
-    [0-9]*.[0-9]*.[0-9]*-nano.[0-9]*.[0-9]*.[0-9]*) ;;
-    *) echo "版本格式應為 <官方版本>-nano.<大>.<中>.<小>，例如 1.5.3-nano.0.2.1" >&2; exit 2 ;;
+    [0-9]*.[0-9]*.[0-9]*-jetson.[0-9]*.[0-9]*.[0-9]*) ;;
+    *) echo "版本格式應為 <官方版本>-jetson.<大>.<中>.<小>，例如 1.5.5-jetson.0.3.0" >&2; exit 2 ;;
 esac
-upstream=${version%%-nano.*}
+upstream=${version%%-jetson.*}
 
 file "$lib" | grep -q 'ELF 64-bit LSB shared object, ARM aarch64' || { echo "$lib 不是 aarch64 共享函式庫" >&2; exit 1; }
 if objdump -T "$lib" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 | grep -qv -E '^GLIBC_2\.(1[0-9]|2[0-7])$'; then
@@ -63,11 +63,22 @@ extra=$(cd "$root" && find . -mindepth 1 -maxdepth 1 ! -name usr ! -name DEBIAN)
 
 install -m 0644 "$lib" "$root/usr/share/rustdesk/lib/librustdesk.so"
 
+# 官方 1.5.5 起附 DRM 擷取用的 libdrmtap（由 librustdesk.so 以 dlopen 載入）。它要 GLIBC 2.34，
+# 18.04 載入不了；本版的 librustdesk.so 沒有開 drm 功能，不會載入它，所以拿掉。
+if [ -e "$root/usr/lib/rustdesk" ]; then
+    rm -f "$root"/usr/lib/rustdesk/libdrmtap.so*
+    rmdir "$root/usr/lib/rustdesk" "$root/usr/lib" 2>/dev/null || true
+fi
+if grep -aq drmtap "$lib"; then
+    echo "$lib 會載入 libdrmtap，但安裝包已拿掉它；請用不含 drm 功能的版本" >&2
+    exit 1
+fi
+
 doc=$root/usr/share/doc/rustdesk
 mkdir -p "$doc"
 cat > "$doc/README.jetson" <<EOF
-RustDesk $upstream for Jetson Nano ($version) - unofficial build
-Source: https://github.com/yeeN1234/Rustdesk-4-JetsonNano
+RustDesk $upstream for Jetson ($version) - unofficial build
+Source: https://github.com/yeeN1234/Rustdesk-4-Jetson
 
 librustdesk.so is rebuilt for L4T R32.7 (Ubuntu 18.04, GLIBC 2.27) with Tegra
 hardware encoding (nvv4l2vp8enc / nvv4l2h264enc / nvv4l2h265enc through GStreamer);
@@ -89,10 +100,10 @@ Priority: optional
 Version: $version
 Architecture: arm64
 Maintainer: yeeN1234 <92346271+yeeN1234@users.noreply.github.com>
-Homepage: https://github.com/yeeN1234/Rustdesk-4-JetsonNano
+Homepage: https://github.com/yeeN1234/Rustdesk-4-Jetson
 Depends: libgtk-3-0t64 | libgtk-3-0, libxcb-randr0, libxdo3 | libxdo4, libxfixes3, libxcb-shape0, libxcb-xfixes0, libasound2t64 | libasound2, libsystemd0, libva2, libva-drm2, libva-x11-2, libpulse0, libxtst6, libxcursor1, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base
 Recommends: nvidia-l4t-gstreamer, libayatana-appindicator3-1 | libappindicator3-1
-Description: RustDesk $upstream remote desktop, Jetson Nano build (unofficial)
+Description: RustDesk $upstream remote desktop, Jetson build (unofficial)
  Official RustDesk $upstream user interface with librustdesk.so rebuilt for
  L4T R32.7 (Ubuntu 18.04), using the Tegra hardware encoders for VP8, H.264
  and H.265, coalescing queued mouse moves and showing animated cursors.
@@ -104,7 +115,7 @@ chmod 0644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"
 chmod 0755 "$root/DEBIAN"/preinst "$root/DEBIAN"/postinst "$root/DEBIAN"/prerm "$root/DEBIAN"/postrm
 
 mkdir -p "$out"
-deb=$out/rustdesk-$version-jetson-arm64.deb
+deb=$out/rustdesk-$version-arm64.deb
 dpkg-deb --root-owner-group -Zxz --build "$root" "$deb" >/dev/null
 dpkg-deb -I "$deb" | sed -n '/Package:/,$p'
 sha256sum "$deb"

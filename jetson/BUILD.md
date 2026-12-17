@@ -1,7 +1,8 @@
-# 在 Jetson Nano 上建置（基底 RustDesk 1.5.3）
+# 在 Jetson Nano 上建置（基底 RustDesk 1.5.5）
 
-適用：Jetson Nano、L4T R32.7.x（Ubuntu 18.04、GLIBC 2.27）。官方 1.5.3 的 arm64 安裝包在這個系統上無法載入
-`librustdesk.so`（`undefined symbol: fcntl64`），所以只重編這個函式庫，介面沿用官方安裝包裡的 Flutter 檔案。
+適用：Jetson Nano、L4T R32.7.x（Ubuntu 18.04、GLIBC 2.27）。官方的 arm64 安裝包在這個系統上裝不起來（依賴 18.04 沒有的
+`gstreamer1.0-pipewire`；1.5.3 硬裝上去，`librustdesk.so` 也會因 `undefined symbol: fcntl64` 載入失敗），也沒有 Tegra 硬體編碼，
+所以只重編這個函式庫，介面沿用官方安裝包裡的 Flutter 檔案。0.2.x 以官方 1.5.3 為基底，0.3.0 起是 1.5.5。
 
 只是要安裝的話不必自己編，直接用 Releases 頁面的 `.deb`。
 
@@ -10,8 +11,12 @@
 - Rust 1.75
 - vcpkg 的 libvpx、libyuv、libaom、opus（arm64-linux）
 - 系統的 GStreamer 1.14 開發套件與 L4T 的 `nvv4l2*enc` 元件
-- `src/bridge_generated.rs`、`src/bridge_generated.io.rs`：以 flutter_rust_bridge_codegen 1.80.1 從 `src/flutter_ffi.rs` 產生
-- 官方 `rustdesk-1.5.3-aarch64.deb`（取其中的 Flutter 介面檔案與安裝腳本）
+- `src/bridge_generated.rs`、`src/bridge_generated.io.rs`：以 flutter_rust_bridge_codegen 1.80.1 從 `src/flutter_ffi.rs` 產生，
+  做法照官方 `.github/workflows/bridge.yml` 的預設組合：Flutter 3.22.3，`flutter/pubspec.yaml` 的 `extended_text` 改成 13.0.0、
+  套用 `.github/patches/flutter_3.22_bridge_pubspec.lock.diff`，`flutter pub get --enforce-lockfile` 之後執行
+  `flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h`。
+  換官方版本後要重新產生；沿用舊的會編譯失敗（`file not found for module bridge_generated` 或 `EventToUI: IntoIntoDart` 不成立）
+- 官方 `rustdesk-1.5.5-aarch64.deb`（取其中的 Flutter 介面檔案與安裝腳本）
 
 ## 編譯
 
@@ -78,13 +83,15 @@ ln -sf cc tools/aarch64-linux-gnu-gcc && ln -sf cc tools/aarch64-linux-gnu-g++
 ## 打包 .deb
 
 ```bash
-bash jetson/scripts/build-deb.sh rustdesk-1.5.3-aarch64.deb target/release/liblibrustdesk.so 1.5.3-nano.0.2.14 out/
+bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.3.0 out/
 ```
 
 腳本只換掉官方安裝包裡的 `librustdesk.so`、改寫 control（版本、說明、依賴），systemd 服務沿用官方；
 安裝腳本也沿用官方，只改四行，把升級時多餘的訊息收掉（`prerm` 的 `rm` 改 `rm -f`、`preinst` 停止服務的輸出不顯示、`prerm` 的 `systemctl disable` 與 `postinst` 的 `systemctl enable` 加 `--quiet`）。
 依賴拿掉了 18.04 沒有的 `gstreamer1.0-pipewire`（只有 Wayland 擷取用得到）與程式沒有呼叫的 `curl`，
 加上函式庫實際連結到的 GStreamer、PulseAudio、libXtst、libXcursor，在一般 L4T 映像上不必連網就能安裝。
+官方 1.5.5 起附 DRM 擷取用的 `usr/lib/rustdesk/libdrmtap.so*`（要 GLIBC 2.34），本版沒有開 `drm` 功能、不會載入它，打包時拿掉；
+傳入的函式庫若含 `drmtap` 字串，腳本會停下。產出的檔名是 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `…-jetson-arm64.deb`）。
 
 ## 執行期開關
 
@@ -126,3 +133,7 @@ RUSTDESK_JETSON_FAULT=h265:slow800@30 ... # 第 30 張晚 800 ms 才出來（0.2
 第 3 次改用下一種；`delay2500`（每條流程都卡住）約 4.6 秒後改用下一種；`every400` 測 160 秒、重建 3 次，60 秒內沒有超過 2 次，繼續使用。
 經客戶端連線（Windows 1.5.3、H.265、`h265:every900`、60 Hz 動畫 80 秒）：日誌出現兩次 `H.265 failed, restarting it` 與
 `H.265 restarted, still in use`，第三次改用硬體 VP8，連線沒有中斷。
+
+2026-12-17 以 0.3.0（官方 1.5.5 為基底，測試包 1.5.5-jetson.0.2.15.1）的 `jetson-fault-test` 版測客戶端連線（Windows 1.5.5、H.265、
+`h265:every900`、60 Hz 動畫 80 秒）：第 900、1800 張出錯時重建後繼續用 H.265，第 2700 張（60 秒內第 3 次）改用硬體 VP8，
+連線沒有中斷，和 0.2.15 相同。官方 1.5.4、1.5.5 沒有改 `codec.rs`、`jetson.rs`、`video_service.rs`，編碼器層級的情境沒有重跑。

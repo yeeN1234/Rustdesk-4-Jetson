@@ -63,8 +63,8 @@
 到 [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 下載 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `rustdesk-<版本>-jetson-arm64.deb`），在 Nano 上：
 
 ```bash
-sha256sum rustdesk-1.5.5-jetson.0.3.0-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
-sudo apt install ./rustdesk-1.5.5-jetson.0.3.0-arm64.deb
+sha256sum rustdesk-1.5.5-jetson.0.3.1-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
+sudo apt install ./rustdesk-1.5.5-jetson.0.3.1-arm64.deb
 systemctl is-active rustdesk                        # 顯示 active 即安裝成功
 ```
 
@@ -73,7 +73,7 @@ systemctl is-active rustdesk                        # 顯示 active 即安裝成
 - 安裝後 `rustdesk` 系統服務會啟用並啟動，開機自動執行。
 - 依賴都是 L4T 映像內建的套件，離線也能安裝。
 - 移除：`sudo apt remove rustdesk`（`purge` 會一併刪除 `/root/.config/rustdesk`）。
-- 升級：下載新版 `.deb`，再執行一次同樣的 `apt install`。從 0.2.4 以前的版本升上來時會出現一行 `rm: cannot remove '/etc/systemd/system/rustdesk.service'`，是舊版自己的移除腳本印的，不影響結果；從 0.2.5 以後的版本升級不會出現。升級時若有遠端連線，連線會中斷，而且客戶端不會自己連回（新的服務約 15 秒後才啟動），請重新連線。
+- 升級：下載新版 `.deb`，再執行一次同樣的 `apt install`。從 0.2.4 以前的版本升上來時會出現一行 `rm: cannot remove '/etc/systemd/system/rustdesk.service'`，是舊版自己的移除腳本印的，不影響結果；從 0.2.5 以後的版本升級不會出現。升級時若有遠端連線，連線只在安裝的最後一步中斷幾秒，客戶端會自己連回（實測約 4 秒）。這是 0.3.1 起的行為：從 0.3.0 以前的版本或官方版升上來的那一次，服務仍會先停約 15 秒，要手動重新連線。
 - 沒有自動更新，新版要自己到 Releases 下載。RustDesk 內建的更新檢查對象是官方版本，不是本專案（在 Nano 上的行為未驗證）；官方的 arm64 安裝包在 Ubuntu 18.04 上裝不起來，請勿從那裡更新。
 
 > [!IMPORTANT]
@@ -203,7 +203,7 @@ sudo jetson/scripts/install-cjk-font.sh ~/rustdesk-cjk-font
 
 ## 版本號
 
-`官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.3.0`（0.2.15 以前是 `-nano.`，例如 `1.5.3-nano.0.2.15`）：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的版本（1.5.5，連線協商用）。0.3.0 起 repo 由 `Rustdesk-4-JetsonNano` 改名為 `Rustdesk-4-Jetson`，舊網址會自動轉過去。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2)。
+`官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.3.1`（0.2.15 以前是 `-nano.`，例如 `1.5.3-nano.0.2.15`）：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的版本（1.5.5，連線協商用）。0.3.0 起 repo 由 `Rustdesk-4-JetsonNano` 改名為 `Rustdesk-4-Jetson`，舊網址會自動轉過去。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2)。
 
 ## 星星數變化
 

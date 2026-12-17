@@ -56,6 +56,17 @@ grep -q 'systemctl --quiet disable rustdesk || true' "$root/DEBIAN/prerm" || { e
 sed -i 's#^\([[:space:]]*\)systemctl enable rustdesk$#\1systemctl --quiet enable rustdesk#' "$root/DEBIAN/postinst"
 grep -q 'systemctl --quiet enable rustdesk$' "$root/DEBIAN/postinst" || { echo "官方 postinst 的內容和預期不同，未能把 systemctl enable 改成 --quiet" >&2; exit 1; }
 
+# 升級時不先停服務。官方的做法是舊版 prerm 停、新版 postinst 裝完才啟動，中間解包十幾秒沒有服務，
+# 遠端連線的客戶端重試幾次後就放棄，不會自己連回。改成：prerm 在升級時什麼都不做，preinst 在升級時
+# 不停服務，postinst 最後用 restart，舊的 --server 這時才通知客戶端重連，新的隨即啟動。
+# 從沒有這項修改的版本（0.3.0 以前、官方版）升上來的那一次，舊版的 prerm 仍會先停服務。
+sed -i '0,/^set -e$/s//set -e\n\n# Jetson build: keep the service running during an upgrade; the new postinst restarts it.\nif [ "$1" = upgrade ]; then exit 0; fi/' "$root/DEBIAN/prerm"
+grep -q '^if \[ "\$1" = upgrade \]; then exit 0; fi$' "$root/DEBIAN/prerm" || { echo "官方 prerm 的內容和預期不同，未能加上升級時不停服務" >&2; exit 1; }
+sed -i 's#^\([[:space:]]*\)service rustdesk stop >/dev/null 2>&1 || true$#\1[ "$1" = upgrade ] || service rustdesk stop >/dev/null 2>\&1 || true#' "$root/DEBIAN/preinst"
+grep -q '\[ "\$1" = upgrade \] || service rustdesk stop >/dev/null 2>&1 || true' "$root/DEBIAN/preinst" || { echo "官方 preinst 的內容和預期不同，未能改成升級時不停服務" >&2; exit 1; }
+sed -i 's#^\([[:space:]]*\)systemctl start rustdesk$#\1systemctl restart rustdesk#' "$root/DEBIAN/postinst"
+grep -q '^[[:space:]]*systemctl restart rustdesk$' "$root/DEBIAN/postinst" || { echo "官方 postinst 的內容和預期不同，未能把 systemctl start 改成 restart" >&2; exit 1; }
+
 # 安裝包只應含 usr/ 底下的程式與資源。
 extra=$(cd "$root" && find . -mindepth 1 -maxdepth 1 ! -name usr ! -name DEBIAN)
 [ -z "$extra" ] || { echo "官方安裝包含有 usr/ 以外的檔案：$extra" >&2; exit 1; }

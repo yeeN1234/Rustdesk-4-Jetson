@@ -63,8 +63,8 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 42–47 fps of 1080p an
 Download `rustdesk-<version>-arm64.deb` (up to 0.2.15: `rustdesk-<version>-jetson-arm64.deb`) from [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases), then on the Nano:
 
 ```bash
-sha256sum rustdesk-1.5.5-jetson.0.3.0-arm64.deb    # compare with SHA256SUMS from the release (optional)
-sudo apt install ./rustdesk-1.5.5-jetson.0.3.0-arm64.deb
+sha256sum rustdesk-1.5.5-jetson.0.3.1-arm64.deb    # compare with SHA256SUMS from the release (optional)
+sudo apt install ./rustdesk-1.5.5-jetson.0.3.1-arm64.deb
 systemctl is-active rustdesk                        # prints "active" when the install worked
 ```
 
@@ -73,7 +73,7 @@ systemctl is-active rustdesk                        # prints "active" when the i
 - The `rustdesk` system service is enabled and started, so it runs at every boot.
 - All dependencies ship with the stock L4T image, so it installs offline.
 - Remove with `sudo apt remove rustdesk` (`purge` also deletes `/root/.config/rustdesk`).
-- To upgrade, download the new `.deb` and run the same `apt install` again. Upgrading from 0.2.4 or older prints one line, `rm: cannot remove '/etc/systemd/system/rustdesk.service'`, from the old version's own removal script; it does not affect the result, and upgrades from 0.2.5 or later do not print it. A remote session open during the upgrade ends, and the client does not reconnect by itself (the new service starts about 15 s later); connect again.
+- To upgrade, download the new `.deb` and run the same `apt install` again. Upgrading from 0.2.4 or older prints one line, `rm: cannot remove '/etc/systemd/system/rustdesk.service'`, from the old version's own removal script; it does not affect the result, and upgrades from 0.2.5 or later do not print it. A remote session open during the upgrade is interrupted for a few seconds at the end of the install and the client reconnects by itself (measured: about 4 s). This holds from 0.3.1 on: the one upgrade that starts from 0.3.0 or older, or from the official package, still stops the service about 15 s before the new one starts, and you have to connect again.
 - There is no automatic update; get new versions from Releases. RustDesk's built-in update check looks at official releases, not this project (its behaviour on the Nano is untested), and the official arm64 package does not install on Ubuntu 18.04, so do not update from there.
 
 > [!IMPORTANT]
@@ -203,7 +203,7 @@ Side effect: other programs that ask for Cantarell get this font. Undo with `sud
 
 ## Versioning
 
-`<upstream version>-jetson.<own version>`, for example `1.5.5-jetson.0.3.0` (up to 0.2.15: `-nano.`, for example `1.5.3-nano.0.2.15`): the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official one (1.5.5), which peers use during negotiation. With 0.3.0 the repository was renamed from `Rustdesk-4-JetsonNano` to `Rustdesk-4-Jetson`; old links redirect. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2).
+`<upstream version>-jetson.<own version>`, for example `1.5.5-jetson.0.3.1` (up to 0.2.15: `-nano.`, for example `1.5.3-nano.0.2.15`): the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official one (1.5.5), which peers use during negotiation. With 0.3.0 the repository was renamed from `Rustdesk-4-JetsonNano` to `Rustdesk-4-Jetson`; old links redirect. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2).
 
 ## Star history
 

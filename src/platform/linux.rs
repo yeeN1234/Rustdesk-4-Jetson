@@ -1676,6 +1676,9 @@ pub fn start_os_service() {
     // Account of a `--server` that is being replaced because the active user changed. Its `--cm`
     // and `--tray` are reaped once that server is stopped, see `kill_stale_cm_tray`.
     let mut stale_uid = "".to_owned();
+    // Jetson: the encoder's clocks are raised while a --server started here has it open.
+    #[cfg(feature = "jetson")]
+    let mut clocks = super::jetson_clocks::Clocks::new();
     #[cfg(feature = "drm")]
     let mut drm_capture = DrmCaptureSwitch::new();
     while running.load(Ordering::SeqCst) {
@@ -1803,6 +1806,14 @@ pub fn start_os_service() {
         if recover_input && server_started {
             uinput_changes = input_at_refresh;
         }
+        #[cfg(feature = "jetson")]
+        if let Some(clocks) = clocks.as_mut() {
+            let pids: Vec<u32> = [&server, &user_server]
+                .iter()
+                .filter_map(|s| s.as_ref().map(|c| c.id()))
+                .collect();
+            clocks.update(&pids);
+        }
         let keeps_session = sid == desktop.sid;
         if keeps_session {
             // for fixing https://github.com/rustdesk/rustdesk/issues/3129 to avoid too much dbus calling,
@@ -1819,6 +1830,8 @@ pub fn start_os_service() {
     if let Some(ps) = server.take().as_mut() {
         allow_err!(ps.kill());
     }
+    #[cfg(feature = "jetson")]
+    drop(clocks);
     log::info!("Exit");
 }
 

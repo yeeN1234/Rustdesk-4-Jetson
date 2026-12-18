@@ -1,13 +1,13 @@
 <div align="center">
 
-# RustDesk for Jetson Nano
+# RustDesk for Jetson
 
-**讓官方 RustDesk 1.5.5 在 Jetson Nano 上跑起來，並用 Tegra 硬體編碼**<br>
-一個 `.deb` 裝好 · 硬體 VP8／H.264／H.265 · 1080p 動畫 42～47 fps · 畫面沒動時不白耗 CPU
+**讓官方 RustDesk 1.5.5 在 Jetson Nano 與 Orin NX 上跑起來，並用 Tegra 硬體編碼**<br>
+一個 `.deb` 裝好 · 硬體 VP8／H.264／H.265 · 1080p 動畫 Nano 42～47 fps、Orin NX 54～59 fps · 畫面沒動時不白耗 CPU
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENCE)
-[![Platform: Jetson Nano](https://img.shields.io/badge/platform-Jetson%20Nano-76B900?logo=nvidia&logoColor=white)](#實測結果)
-[![L4T R32.7](https://img.shields.io/badge/L4T-R32.7%20(Ubuntu%2018.04)-76B900)](#實測結果)
+[![Platform: Jetson Nano | Orin NX](https://img.shields.io/badge/platform-Jetson%20Nano%20%7C%20Orin%20NX-76B900?logo=nvidia&logoColor=white)](#實測結果)
+[![L4T R32.7 | R36.4](https://img.shields.io/badge/L4T-R32.7%20%7C%20R36.4-76B900)](#實測結果)
 [![Upstream: RustDesk 1.5.5](https://img.shields.io/badge/upstream-RustDesk%201.5.5-orange?logo=rust)](https://github.com/rustdesk/rustdesk/tree/1.5.5)
 [![Release](https://img.shields.io/github/v/release/yeeN1234/Rustdesk-4-Jetson?include_prereleases)](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases)
 [![GitHub stars](https://img.shields.io/github/stars/yeeN1234/Rustdesk-4-Jetson?style=flat&logo=github)](https://github.com/yeeN1234/Rustdesk-4-Jetson/stargazers)
@@ -21,6 +21,7 @@
 - 官方 RustDesk 的 arm64 安裝包在 Jetson Nano（L4T R32.7、Ubuntu 18.04、GLIBC 2.27）上**裝不起來**：
   依賴的 `gstreamer1.0-pipewire` 在 18.04 沒有。1.5.3 硬裝上去，`librustdesk.so` 也會因 `undefined symbol: fcntl64` 載入失敗（1.5.5 沒有試）。它也沒有 Tegra 硬體編碼。
 - 本專案以 Nano 的系統版本重編 `librustdesk.so`、加上 Tegra 硬體編碼，介面沿用官方 1.5.5，打包成可直接安裝的 `.deb`。
+- **Jetson Orin NX**（0.4.0 起；JetPack 6.2.1、Ubuntu 22.04）：同一個 `.deb` 可直接安裝。1080p、H.265 硬體編碼實測：60 Hz 動畫 **54～59 fps**（0.2.15 是 35～37），每張編碼 7.5 ms（22 ms），畫面靜止時 RustDesk 3.5%、Xorg 2.3% CPU（21%、24%）。詳見[實測結果](#jetson-orin-nx)。
 - 0.2.14 在 1080p、GNOME 桌面、H.265 硬體編碼下的實測（0.2.15 只改了硬體編碼出錯時的處理；以 RustDesk 1.5.5 為基底的 0.3.0，動畫 42～47 fps，畫面靜止時 CPU 8.5%）：
 
 | 情境 | 結果 |
@@ -41,7 +42,7 @@
 | AV1 軟體 | 8–9 | 94% | 51% |
 
 > [!WARNING]
-> **使用前請先看。** 只在一台 Jetson Nano 上測過，完整清單見[限制](#限制)。
+> **使用前請先看。** 只在一台 Jetson Nano 和一台 Jetson Orin NX 上測過，完整清單見[限制](#限制)。
 
 > [!NOTE]
 > 與 RustDesk 官方無關，官方不提供此分支的支援。授權同上游，為 AGPL-3.0（見 [LICENCE](LICENCE)）。
@@ -60,21 +61,21 @@
 
 ## 安裝
 
-到 [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 下載 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `rustdesk-<版本>-jetson-arm64.deb`），在 Nano 上：
+到 [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 下載 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `rustdesk-<版本>-jetson-arm64.deb`），在 Jetson 上：
 
 ```bash
-sha256sum rustdesk-1.5.5-jetson.0.3.1-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
-sudo apt install ./rustdesk-1.5.5-jetson.0.3.1-arm64.deb
+sha256sum rustdesk-1.5.5-jetson.0.4.0-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
+sudo apt install ./rustdesk-1.5.5-jetson.0.4.0-arm64.deb
 systemctl is-active rustdesk                        # 顯示 active 即安裝成功
 ```
 
 - 檔名前的 `./` 不能省，否則 apt 會把它當成套件名稱去找。請用 `apt install`，不要用 `dpkg -i`。
 - 套件名稱與官方相同（`rustdesk`），會取代已安裝的官方版本；ID、密碼、伺服器等設定保留。
 - 安裝後 `rustdesk` 系統服務會啟用並啟動，開機自動執行。
-- 依賴都是 L4T 映像內建的套件，離線也能安裝。
+- 依賴都是 L4T 映像內建的套件，離線也能安裝（在 Nano 上確認過；測試用的 Orin NX 原本裝過官方版，也沒有另外下載套件，全新的 JetPack 6 映像沒有驗證）。
 - 移除：`sudo apt remove rustdesk`（`purge` 會一併刪除 `/root/.config/rustdesk`）。
 - 升級：下載新版 `.deb`，再執行一次同樣的 `apt install`。從 0.2.4 以前的版本升上來時會出現一行 `rm: cannot remove '/etc/systemd/system/rustdesk.service'`，是舊版自己的移除腳本印的，不影響結果；從 0.2.5 以後的版本升級不會出現。升級時若有遠端連線，連線只在安裝的最後一步中斷幾秒，客戶端會自己連回（實測約 4 秒）。這是 0.3.1 起的行為：從 0.3.0 以前的版本或官方版升上來的那一次，服務仍會先停約 15 秒，要手動重新連線。
-- 沒有自動更新，新版要自己到 Releases 下載。RustDesk 內建的更新檢查對象是官方版本，不是本專案（在 Nano 上的行為未驗證）；官方的 arm64 安裝包在 Ubuntu 18.04 上裝不起來，請勿從那裡更新。
+- 沒有自動更新，新版要自己到 Releases 下載。RustDesk 內建的更新檢查對象是官方版本，不是本專案（在 Nano 上的行為未驗證）；官方的 arm64 安裝包在 Ubuntu 18.04 上裝不起來（Orin NX 上裝得起來，但會換掉本版，也沒有硬體編碼），請勿從那裡更新。
 
 > [!IMPORTANT]
 > 用過本專案舊版（1.2.0 線）`install-permanent.sh` 的機器，先移除它留下的 systemd drop-in，否則服務仍會啟動舊執行檔：
@@ -99,6 +100,8 @@ sudo rustdesk --password <固定密碼>
 | **滑鼠移動合併** | `src/server/connection.rs` | 佇列中連續的滑鼠移動只處理最新一筆，按鍵與滾輪順序不變。解決拖曳視窗時遠端指標越拖越落後 | `RUSTDESK_MOUSE_COALESCE=0` |
 | **只讀得到一半的畫面（最多約 30 fps、打字後畫面慢一拍）** | `libs/scrap/src/x11/flipping.rs`、`repaint.rs`、`capturer.rs` | 在 Nano 的 GNOME 桌面上，OpenGL 用翻頁交換時，合成器每出兩張畫面，X 只讀得到其中一張：擷取只拿得到一半，單獨一次重畫（打一個字）可能要等下一次重畫才擷取得到。擷取畫面期間，經驅動的 NV-CONTROL 擴充把翻頁關掉（不需要 root、不改設定檔），結束後設回（服務重啟時也會；被強制結束的，由下一個 `--server` 啟動時設回），每張畫面都讀得到。設不成時才用 0.2.10、0.2.11 的補畫：合成器出一張後，改螢幕右下角一個像素讓它再出一張 | `RUSTDESK_X11_NO_FLIP=0`（改用補畫）、`RUSTDESK_X11_REPAINT_NUDGE=0`（不補畫） |
 | **讀畫面與轉換、編碼重疊執行，且畫面有變才讀** | `libs/scrap/src/x11/ahead.rs`、`capturer.rs` | 向 X 讀一張畫面（1080p 約 10 ms）、轉色彩、等硬體編碼原本依序執行，每張約 31 ms；畫面沒變時每秒仍讀到 60 次（RustDesk 與 Xorg 合計約 0.8 顆核心，編碼器也跟著每秒編 25 張）。現在由另一個執行緒用自己的 X 連線，在 DAMAGE 擴充通知畫面有變時才讀，並和上一張的轉換、編碼同時進行；三塊共享記憶體輪流使用。閒置的桌面每秒約讀 4 次。發現有變化卻沒通知時，改回由擷取迴圈定時讀。改用上一列的補畫時不啟用 | `RUSTDESK_X11_CAPTURE_AHEAD=0` |
+| **編碼器時脈（Orin NX）** | `src/platform/jetson_clocks.rs`、`src/platform/linux.rs` | Orin NX 的硬體編碼器（NVENC）與它搭配的影像合成器（VIC）時脈依負載調整，RustDesk 一次只交一張，時脈一直停在最低的 115.2 MHz，每張要 22 ms。服務看到自己啟動的 `--server` 開著編碼器時，把兩者的最低時脈設成最高（793.6、729.6 MHz），編碼器不再使用 5 秒後放回。要放回的值另外寫在 `/run/rustdesk-jetson-clocks`，服務被強制結束時由下次啟動的服務放回，重開機也會還原。別人已經調高的最低時脈（`jetson_clocks`、手動設定）不會動。devfreq 沒有 `.nvenc` 節點的機型（例如 Nano）不啟用 | `RUSTDESK_JETSON_CLOCKS=0` |
+| **太早的畫面變化通知（Orin NX）** | `libs/scrap/src/x11/ahead.rs` | Orin NX 在畫面還沒畫完時就送出 DAMAGE 通知：通知後馬上讀常讀到舊畫面，後面的變化又沒有通知，0.3.1 以前一分鐘內就不再相信通知，畫面靜止時也改回每秒讀 60 次。發現這種情形之後，改成通知後 4 ms 才讀，讀到沒變就 4 ms 後再讀一次；畫面有變時在 16、32、64 ms 後再讀。60 秒內又發現 3 次沒通知的變化，才改回定時讀。Nano 上沒有發生過，行為不變 | `RUSTDESK_X11_CAPTURE_AHEAD=0`（整個預先讀畫面都關掉） |
 | **共享記憶體殘留** | `libs/scrap/src/x11/capturer.rs`、`ahead.rs` | 讀畫面用的共享記憶體只在正常結束時移除；`--server` 每次被強制結束或被換掉（重啟服務、升級、登出）就留下一塊到重開機，1080p 每塊 8 MB（0.2.13 是三塊）。現在 X 附掛之後立刻標記為待移除 | — |
 | **動畫游標** | `src/platform/linux.rs` | 忙碌游標（開程式時的箭頭加轉圈）改由 libXcursor 從游標主題逐格讀出。XFixes 只回報 1×1 空白影像，原本會讓滑鼠消失 | — |
 | **`--cm` 使用使用者的 HOME** | `src/platform/linux.rs` | 連線管理視窗改以 `sudo -H` 啟動；Ubuntu 18.04 的 sudo 否則沿用 `HOME=/root`，讀不到使用者設定（例如介面語言） | — |
@@ -133,24 +136,42 @@ sudo rustdesk --password <固定密碼>
 | 0.2.12 | 31～33 | 擷取期間關掉 OpenGL 翻頁，每張畫面都讀得到 |
 | 0.2.13 | 37～45 | 另一個執行緒在編碼上一張的同時讀下一張 |
 | 0.2.14 | 35～46（五次中三次 44～46） | X 通知畫面有變才讀；畫面靜止時 RustDesk 加 Xorg 的 CPU 由 83% 降到 17% |
-| **0.3.0** | **42～47**（五次都是） | 基底換成 RustDesk 1.5.5；擷取與編碼沒有改 |
+| 0.3.0 | 42～47（五次都是） | 基底換成 RustDesk 1.5.5；擷取與編碼沒有改 |
+| **0.4.0** | **42～46**（五次都是；同一天的 0.3.0 是 39～46） | 支援 Orin NX；Nano 上沒有改變 |
 
 - 現在的限制是主迴圈（每圈約 22 ms：轉換加等待編碼，約 45 fps），以及較慢的那幾次合成器交給 X 的不同畫面張數（每秒 37～48 張）。
 - 要超過 30 fps 需把客戶端的自訂 FPS 調高，CPU 與頻寬隨之增加（這個測試約 6 Mbit/s）。
-- **功能：** 鍵盤逐字輸入（含所有 Shift 符號）、剪貼簿雙向（含中文）、檔案傳輸雙向（8 MB 隨機檔 sha256 相符）、連線中切換編碼、忙碌游標顯示都已實測。音訊服務有啟動並擷取，但沒有實際聽。
+- **功能**（在 Nano 上）：鍵盤逐字輸入（含所有 Shift 符號）、剪貼簿雙向（含中文）、檔案傳輸雙向（8 MB 隨機檔 sha256 相符）、連線中切換編碼、忙碌游標顯示都已實測。音訊服務有啟動並擷取，但沒有實際聽。
 - 舊版（1.2.0 線）的量測與拖曳延遲數據在 [`jetson/archive-1.2.0/docs/BENCHMARK.md`](jetson/archive-1.2.0/docs/BENCHMARK.md)：與官方 1.2.0 相比 FPS 20.6 → 28.0、`--server` CPU 120.8% → 41.2%、拖曳時指標落後由 18 秒降到 10 ms。
+
+### Jetson Orin NX
+
+**測試機：** Jetson Orin NX 8 GB · JetPack 6.2.1（L4T R36.4.4）· Ubuntu 22.04、GNOME 42（Xorg）· 1920×1080 120 Hz · 區網 · Windows 客戶端自訂 FPS 60 · H.265 硬體編碼
+
+**方法：** 同樣的 60 Hz 負載，各 5 次；畫面靜止時的 CPU 以 `top` 取 25 秒；整機耗電（VDD_IN）由 tegrastats 讀出。
+
+| | 0.2.15 | 0.4.0 |
+|---|---:|---:|
+| 60 Hz 動畫 | 35～37 fps | **54～59 fps** |
+| 每張編碼 | 22.3 ms | 7.5～7.8 ms |
+| 畫面靜止：RustDesk／Xorg CPU | 21%／24% | **3.5%／2.3%** |
+| 整機耗電：動畫／連線中畫面靜止 | 6.5 W／5.6 W | 7.3 W／5.2 W |
+
+- 0.2.15 以官方 1.5.3 為基底，擷取與編碼的程式和 0.3.1 相同。0.4.0 用測試包 `1.5.5-jetson.0.3.1.1` 量測，和發行版是同一個函式庫。沒有連線時整機 4.8 W。
+- 連線後 1 秒內調高編碼器時脈，斷線 5 秒後放回。約 25 分鐘的連線中發現 1 次沒通知的變化，就是啟用「太早的通知」處理的那一次，之後沒有改回定時讀。
 
 ## 限制
 
-- 只在**一台** Jetson Nano 上測過；每組數據為**單輪**量測。
-- 只適用 L4T R32（Ubuntu 18.04、X11）。不支援 Wayland 擷取（18.04 沒有所需的 PipeWire 套件）。
+- 只在**一台** Jetson Nano 和**一台** Jetson Orin NX 上測過；每組數據為**單輪**量測。
+- Nano 適用 L4T R32.7（Ubuntu 18.04），Orin NX 適用 L4T R36.4（Ubuntu 22.04），都只支援 X11。不支援 Wayland 擷取（函式庫在 Ubuntu 18.04 上編譯，18.04 沒有所需的 PipeWire 套件）。
+- Orin NX：只在一片 8 GB 模組、GNOME 工作階段、1080p、H.265 硬體編碼測過。沒有在 Orin NX 上測的：H.264、客戶端選 VP8 時的行為（Orin NX 沒有 VP8 硬體編碼器）、登入畫面、其他解析度、多螢幕、鍵盤、剪貼簿、檔案傳輸、全新的 JetPack 6 映像、其他 Orin 模組（Orin Nano 沒有硬體編碼器）。連線編碼時兩個時脈維持最高，動畫測試時整機多耗約 0.8 W；最低時脈放回之後，實際時脈要等調節器下次依負載調整才會降下來。
 - 畫面寬度須為 8 的倍數、高度為偶數才走硬體（1920×1080、1280×720、1024×768 可以；1366×768 會改用軟體編碼）。
 - 幀率受限於伺服器端，見上。
 - 擷取畫面期間關掉 OpenGL 翻頁（見[改了什麼](#改了什麼)）只在 GNOME 工作階段、1080p 測過，Unity 工作階段、登入畫面、4K 與多螢幕沒有測；連線期間本機螢幕會不會撕裂也沒有確認。RustDesk 在連線中被強制結束時，翻頁會維持關閉到服務啟動下一個 `--server`；從 0.2.12 在連線中升級上來的那一次，會維持關閉到登出或重開機。改用補畫時，螢幕右下角有一個像素固定是接近黑色，GNOME「活動」總覽開著時補畫沒有作用。
 - 由另一個執行緒在 X 通知有變時讀畫面（0.2.13、0.2.14）只在 GNOME 工作階段、1080p、硬體 H.265 測過，4K、登入畫面、Unity 工作階段與軟體編碼沒有測；沒通知的變化改回定時讀的那條路，測試中沒有觸發過。
 - release 設定關閉 LTO、`codegen-units=16`，與上游不同（4 GB 記憶體的限制）。
 - 系統服務：0.2.2 已實測 `.deb` 從 0.2.1 升級（不需下載套件）、服務啟用並執行、`--server` 與連線管理視窗以使用者身分和使用者的 HOME 啟動、`sudo rustdesk --option`／`--password` 設定成功。經服務以密碼連線後，H.264、H.265、VP8 都由硬體編碼，「自動」選 H.265；60 Hz 動態負載下 H.265 約 29 fps、每張約 14 ms，VP8 約 29 fps、約 16 ms，與以使用者身分直接執行時相同。上表其他數據與功能測試是以使用者身分直接執行量得。
-- 登入畫面：0.3.0 實測登出後約 5 秒客戶端自己連回登入畫面（硬體 H.265），登入後約 1.5 秒連回桌面。未驗證：開機後還沒有人登入時連線、重開機後自動連線。硬體編碼出錯只用注入的故障測過（編碼器層級與客戶端連線，見 [BUILD.md](jetson/BUILD.md#測試回退路徑)）；未量測：端到端延遲、客戶端解碼負擔、畫質比較、長時間穩定度、功耗。
+- 登入畫面：0.3.0 實測登出後約 5 秒客戶端自己連回登入畫面（硬體 H.265），登入後約 1.5 秒連回桌面。未驗證：開機後還沒有人登入時連線、重開機後自動連線。硬體編碼出錯只用注入的故障測過（編碼器層級與客戶端連線，見 [BUILD.md](jetson/BUILD.md#測試回退路徑)）；未量測：端到端延遲、客戶端解碼負擔、畫質比較、長時間穩定度、Nano 的功耗（電源感測器要 root 才讀得到）。
 
 ## 從原始碼建置
 
@@ -196,6 +217,7 @@ sudo jetson/scripts/install-cjk-font.sh ~/rustdesk-cjk-font
 |---|---|
 | `libs/scrap/src/common/jetson.rs` | Tegra 硬體編碼 |
 | `libs/scrap/src/x11/flipping.rs`、`ahead.rs`、`repaint.rs` | 擷取畫面：關 OpenGL 翻頁、畫面有變才讀、補畫 |
+| `src/platform/jetson_clocks.rs` | 編碼時的編碼器時脈（devfreq 有 `.nvenc` 節點的機型，例如 Orin NX） |
 | `jetson/BUILD.md` | 建置、打包與回退測試 |
 | `jetson/scripts/` | 打包（`build-deb.sh`）、量測、中文字型 |
 | `jetson/archive-1.2.0/` | 舊版（1.2.0 線、0.1.x）的文件、補丁、腳本與量測記錄 |
@@ -203,7 +225,7 @@ sudo jetson/scripts/install-cjk-font.sh ~/rustdesk-cjk-font
 
 ## 版本號
 
-`官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.3.1`（0.2.15 以前是 `-nano.`，例如 `1.5.3-nano.0.2.15`）：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的版本（1.5.5，連線協商用）。0.3.0 起 repo 由 `Rustdesk-4-JetsonNano` 改名為 `Rustdesk-4-Jetson`，舊網址會自動轉過去。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2)。
+`官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.4.0`（0.2.15 以前是 `-nano.`，例如 `1.5.3-nano.0.2.15`）：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的版本（1.5.5，連線協商用）。0.3.0 起 repo 由 `Rustdesk-4-JetsonNano` 改名為 `Rustdesk-4-Jetson`，舊網址會自動轉過去。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2)。
 
 ## 星星數變化
 

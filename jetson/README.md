@@ -1,8 +1,8 @@
 # jetson/
 
-Jetson Nano 版的建置說明、腳本與舊版資料。安裝與使用請看根目錄的 [README.zh-TW.md](../README.zh-TW.md)（繁體中文）或 [README.md](../README.md)（English）。
+Jetson 版（Nano、Orin NX）的建置說明、腳本與舊版資料。安裝與使用請看根目錄的 [README.zh-TW.md](../README.zh-TW.md)（繁體中文）或 [README.md](../README.md)（English）。
 
-Build notes, scripts and archived material for the Jetson Nano build. Start from the top-level [README.md](../README.md).
+Build notes, scripts and archived material for the Jetson build (Nano, Orin NX). Start from the top-level [README.md](../README.md).
 
 - `BUILD.md`：在 Nano 上編譯 `librustdesk.so`、打包 `.deb`、測試回退路徑 / build, packaging and fallback testing
 - `scripts/build-deb.sh`：由官方 arm64 安裝包做出 Jetson 版 `.deb` / makes the Jetson `.deb` from the official arm64 package

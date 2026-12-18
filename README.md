@@ -1,13 +1,13 @@
 <div align="center">
 
-# RustDesk for Jetson Nano
+# RustDesk for Jetson
 
-**Official RustDesk 1.5.5, running on the Jetson Nano with Tegra hardware encoding**<br>
-One `.deb` to install · hardware VP8 / H.264 / H.265 · 42–47 fps of 1080p animation · no CPU wasted on an unchanged screen
+**Official RustDesk 1.5.5, running on the Jetson Nano and Orin NX with Tegra hardware encoding**<br>
+One `.deb` to install · hardware VP8 / H.264 / H.265 · 1080p animation at 42–47 fps on the Nano, 54–59 fps on the Orin NX · no CPU wasted on an unchanged screen
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENCE)
-[![Platform: Jetson Nano](https://img.shields.io/badge/platform-Jetson%20Nano-76B900?logo=nvidia&logoColor=white)](#measured-results)
-[![L4T R32.7](https://img.shields.io/badge/L4T-R32.7%20(Ubuntu%2018.04)-76B900)](#measured-results)
+[![Platform: Jetson Nano | Orin NX](https://img.shields.io/badge/platform-Jetson%20Nano%20%7C%20Orin%20NX-76B900?logo=nvidia&logoColor=white)](#measured-results)
+[![L4T R32.7 | R36.4](https://img.shields.io/badge/L4T-R32.7%20%7C%20R36.4-76B900)](#measured-results)
 [![Upstream: RustDesk 1.5.5](https://img.shields.io/badge/upstream-RustDesk%201.5.5-orange?logo=rust)](https://github.com/rustdesk/rustdesk/tree/1.5.5)
 [![Release](https://img.shields.io/github/v/release/yeeN1234/Rustdesk-4-Jetson?include_prereleases)](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases)
 [![GitHub stars](https://img.shields.io/github/stars/yeeN1234/Rustdesk-4-Jetson?style=flat&logo=github)](https://github.com/yeeN1234/Rustdesk-4-Jetson/stargazers)
@@ -21,6 +21,7 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 42–47 fps of 1080p an
 - The official RustDesk arm64 package **does not install** on the Jetson Nano (L4T R32.7, Ubuntu 18.04, GLIBC 2.27):
   it depends on `gstreamer1.0-pipewire`, which 18.04 does not have. With 1.5.3, even when forced in, `librustdesk.so` failed to load with `undefined symbol: fcntl64` (not tried with 1.5.5). It has no Tegra hardware encoding either.
 - This project rebuilds `librustdesk.so` for the Nano's system (Ubuntu 18.04), adds Tegra hardware encoding, keeps the official 1.5.5 user interface, and ships it as an installable `.deb`.
+- **Jetson Orin NX** (from 0.4.0; JetPack 6.2.1, Ubuntu 22.04): the same `.deb` installs. Measured at 1080p with hardware H.265: 60 Hz animation at **54–59 fps** (0.2.15: 35–37), 7.5 ms to encode a frame (22 ms), RustDesk 3.5% and Xorg 2.3% CPU on an unchanged screen (21% and 24%). See [Measured results](#jetson-orin-nx).
 - Measured with 0.2.14 at 1080p, GNOME desktop, hardware H.265 (0.2.15 changes only what happens when the hardware encoder fails; 0.3.0, based on RustDesk 1.5.5, ran the animation at 42–47 fps and used 8.5% CPU on an unchanged screen):
 
 | Situation | Result |
@@ -41,7 +42,7 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 42–47 fps of 1080p an
 | AV1 software | 8–9 | 94% | 51% |
 
 > [!WARNING]
-> **Read before using it.** Tested on a single Jetson Nano. Full list: [Limitations](#limitations).
+> **Read before using it.** Tested on one Jetson Nano and one Jetson Orin NX. Full list: [Limitations](#limitations).
 
 > [!NOTE]
 > Not affiliated with or supported by RustDesk. Licensed under AGPL-3.0, same as upstream (see [LICENCE](LICENCE)).
@@ -60,21 +61,21 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 42–47 fps of 1080p an
 
 ## Install
 
-Download `rustdesk-<version>-arm64.deb` (up to 0.2.15: `rustdesk-<version>-jetson-arm64.deb`) from [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases), then on the Nano:
+Download `rustdesk-<version>-arm64.deb` (up to 0.2.15: `rustdesk-<version>-jetson-arm64.deb`) from [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases), then on the Jetson:
 
 ```bash
-sha256sum rustdesk-1.5.5-jetson.0.3.1-arm64.deb    # compare with SHA256SUMS from the release (optional)
-sudo apt install ./rustdesk-1.5.5-jetson.0.3.1-arm64.deb
+sha256sum rustdesk-1.5.5-jetson.0.4.0-arm64.deb    # compare with SHA256SUMS from the release (optional)
+sudo apt install ./rustdesk-1.5.5-jetson.0.4.0-arm64.deb
 systemctl is-active rustdesk                        # prints "active" when the install worked
 ```
 
 - Keep the `./` in front of the file name, or apt looks for a package of that name. Use `apt install`, not `dpkg -i`.
 - The package is named `rustdesk`, like the official one, and replaces it; your ID, password and server settings are kept.
 - The `rustdesk` system service is enabled and started, so it runs at every boot.
-- All dependencies ship with the stock L4T image, so it installs offline.
+- All dependencies ship with the stock L4T image, so it installs offline (checked on the Nano; the Orin NX tested had the official package installed before, so nothing was downloaded there either, but a fresh JetPack 6 image is untested).
 - Remove with `sudo apt remove rustdesk` (`purge` also deletes `/root/.config/rustdesk`).
 - To upgrade, download the new `.deb` and run the same `apt install` again. Upgrading from 0.2.4 or older prints one line, `rm: cannot remove '/etc/systemd/system/rustdesk.service'`, from the old version's own removal script; it does not affect the result, and upgrades from 0.2.5 or later do not print it. A remote session open during the upgrade is interrupted for a few seconds at the end of the install and the client reconnects by itself (measured: about 4 s). This holds from 0.3.1 on: the one upgrade that starts from 0.3.0 or older, or from the official package, still stops the service about 15 s before the new one starts, and you have to connect again.
-- There is no automatic update; get new versions from Releases. RustDesk's built-in update check looks at official releases, not this project (its behaviour on the Nano is untested), and the official arm64 package does not install on Ubuntu 18.04, so do not update from there.
+- There is no automatic update; get new versions from Releases. RustDesk's built-in update check looks at official releases, not this project (its behaviour on the Nano is untested), and the official arm64 package does not install on Ubuntu 18.04 (on the Orin NX it does, but it replaces this build and has no hardware encoding), so do not update from there.
 
 > [!IMPORTANT]
 > If you used `install-permanent.sh` from this project's old 1.2.0 line, remove its systemd drop-in first, or the service keeps starting the old binary:
@@ -99,6 +100,8 @@ With 0.2.1 these commands left root-owned files in the user's config directory; 
 | **Pointer-move coalescing** | `src/server/connection.rs` | Only the newest of consecutive queued pointer moves is injected; buttons and wheel keep their order. Fixes the remote pointer falling further and further behind while dragging a window | `RUSTDESK_MOUSE_COALESCE=0` |
 | **Only half of the frames readable (about 30 fps at best, typed characters showing up late)** | `libs/scrap/src/x11/flipping.rs`, `repaint.rs`, `capturer.rs` | On the Nano's GNOME desktop, while OpenGL swaps by flipping, X returns only every second frame the compositor presents: a capturer gets half of them, and a single repaint (one typed character) could stay invisible until something else repainted. While the screen is captured, flipping is turned off through the driver's NV-CONTROL extension (no root, no configuration file) and turned back on afterwards (also when the service restarts; after a kill, when the next `--server` starts), so every frame can be read. Where that cannot be set, the fallback of 0.2.10 and 0.2.11 runs: after a presented frame one pixel in the bottom-right corner is changed so the compositor presents again | `RUSTDESK_X11_NO_FLIP=0` (use the fallback), `RUSTDESK_X11_REPAINT_NUDGE=0` (no fallback) |
 | **Reading the screen overlaps converting and encoding, and happens only when it changed** | `libs/scrap/src/x11/ahead.rs`, `capturer.rs` | Reading a picture from X (about 10 ms at 1080p), converting it and waiting for the hardware encoder ran one after the other, about 31 ms a frame, and an unchanged screen was still read up to 60 times a second (about 0.8 of a core between RustDesk and Xorg, with the encoder running at 25 fps). A second thread with an X connection of its own now reads the screen when the DAMAGE extension reports a change, while the previous picture is converted and encoded; three shared memory segments take turns. An idle desktop is read about four times a second. If changes turn up that were not reported, the reads are timed by the capture loop instead. Not used together with the repaint fallback above | `RUSTDESK_X11_CAPTURE_AHEAD=0` |
+| **Encoder clocks (Orin NX)** | `src/platform/jetson_clocks.rs`, `src/platform/linux.rs` | On the Orin NX the clocks of the hardware encoder (NVENC) and of the image compositor it works with (VIC) follow their load; with one frame handed over at a time they stayed at their minimum of 115.2 MHz, and a frame took 22 ms. While a `--server` started by the service has the encoder open, the service sets the minimum of both to their maximum (793.6 and 729.6 MHz), and puts it back 5 s after the encoder was last in use. What is to be put back is also kept in `/run/rustdesk-jetson-clocks`, so a service that was killed puts it back when it starts again; a reboot does anyway. A minimum someone else has raised (`jetson_clocks`, by hand) is left alone. Not active where devfreq has no `.nvenc` node, such as on the Nano | `RUSTDESK_JETSON_CLOCKS=0` |
+| **Change reports that come early (Orin NX)** | `libs/scrap/src/x11/ahead.rs` | On the Orin NX, DAMAGE reports a change before the screen is finished: a read at once often got the old picture, and the rest of the change came without a report, so up to 0.3.1 the reports were given up within a minute and an unchanged screen was read 60 times a second again. Once that is seen, the screen is read 4 ms after a report, and once more 4 ms later if nothing had changed; a picture that changed is read again after 16, 32 and 64 ms. Only 3 unreported changes within 60 s make the reads timed again. Never seen on the Nano, which behaves as before | `RUSTDESK_X11_CAPTURE_AHEAD=0` (no reading ahead at all) |
 | **Shared memory left behind** | `libs/scrap/src/x11/capturer.rs`, `ahead.rs` | The shared memory segment the screen is read into was only removed on a clean exit; every `--server` that was killed or replaced (service restart, upgrade, logout) left it behind until reboot, 8 MB at 1080p (three of them with 0.2.13). It is now marked for removal as soon as X has attached it | — |
 | **Animated cursors** | `src/platform/linux.rs` | Busy pointers (the arrow-and-spinner shown while an app starts) are read frame by frame from the cursor theme through libXcursor. XFixes reports them as a blank 1×1 image, which made the pointer vanish | — |
 | **`--cm` runs with the user's HOME** | `src/platform/linux.rs` | The connection manager is started with `sudo -H`; Ubuntu 18.04's sudo otherwise keeps `HOME=/root`, so it could not read the user's settings (such as the UI language) | — |
@@ -133,24 +136,42 @@ With 0.2.1 these commands left root-owned files in the user's config directory; 
 | 0.2.12 | 31–33 | OpenGL flipping off while the screen is captured, every frame readable |
 | 0.2.13 | 37–45 | A second thread reads the screen while the previous picture is encoded |
 | 0.2.14 | 35–46 (three of five runs at 44–46) | The screen is read when X reports a change; with an unchanged screen, RustDesk plus Xorg went from 83% to 17% of a core |
-| **0.3.0** | **42–47** (all five runs) | Based on RustDesk 1.5.5; capture and encoding unchanged |
+| 0.3.0 | 42–47 (all five runs) | Based on RustDesk 1.5.5; capture and encoding unchanged |
+| **0.4.0** | **42–46** (all five runs; 39–46 with 0.3.0 the same day) | Orin NX support; nothing changes on the Nano |
 
 - What limits it now is the main loop (about 22 ms: conversion plus waiting for the encoder, about 45 fps) and, in the slower runs, the number of different pictures the compositor gives X (37–48 a second).
 - Frame rates above 30 need the client's custom FPS raised, and cost CPU and bandwidth accordingly (about 6 Mbit/s in this test).
-- **Features tested by hand:** keyboard input character by character (all shifted symbols), clipboard both ways (including Chinese text), file transfer both ways (8 MB random files, sha256 match), switching codecs during a session, busy-cursor display. The audio service starts and captures, but nobody listened to it.
+- **Features tested by hand** (on the Nano): keyboard input character by character (all shifted symbols), clipboard both ways (including Chinese text), file transfer both ways (8 MB random files, sha256 match), switching codecs during a session, busy-cursor display. The audio service starts and captures, but nobody listened to it.
 - Measurements and drag-latency data of the old 1.2.0 line are in [`jetson/archive-1.2.0/docs/BENCHMARK.md`](jetson/archive-1.2.0/docs/BENCHMARK.md): against official 1.2.0, FPS 20.6 → 28.0, `--server` CPU 120.8% → 41.2%, pointer lag while dragging 18 s → 10 ms.
+
+### Jetson Orin NX
+
+**Test machine:** Jetson Orin NX 8 GB · JetPack 6.2.1 (L4T R36.4.4) · Ubuntu 22.04, GNOME 42 on Xorg · 1920×1080 at 120 Hz · LAN · Windows client, custom FPS 60 · hardware H.265
+
+**Method:** the same 60 Hz workload, five runs; idle CPU with `top` over 25 s; board power (VDD_IN) from tegrastats.
+
+| | 0.2.15 | 0.4.0 |
+|---|---:|---:|
+| 60 Hz animation | 35–37 fps | **54–59 fps** |
+| Encoding a frame | 22.3 ms | 7.5–7.8 ms |
+| Unchanged screen: RustDesk / Xorg CPU | 21% / 24% | **3.5% / 2.3%** |
+| Board power: animation / session with an unchanged screen | 6.5 W / 5.6 W | 7.3 W / 5.2 W |
+
+- 0.2.15 is based on RustDesk 1.5.3, with the same capture and encoding code as 0.3.1. 0.4.0 was measured with the test package `1.5.5-jetson.0.3.1.1`, the same library as the release. With no session the board drew 4.8 W.
+- The encoder clocks went up within 1 s of connecting and back 5 s after disconnecting. In about 25 minutes of session one unreported change was found, the one that turns on the handling of early reports; the reads were never timed again.
 
 ## Limitations
 
-- Tested on **one** Jetson Nano; every figure is a **single** run.
-- L4T R32 (Ubuntu 18.04, X11) only. No Wayland capture (18.04 lacks the PipeWire packages it needs).
+- Tested on **one** Jetson Nano and **one** Jetson Orin NX; every figure is a **single** run.
+- L4T R32.7 (Ubuntu 18.04) on the Nano and L4T R36.4 (Ubuntu 22.04) on the Orin NX; X11 only. No Wayland capture (the library is built on Ubuntu 18.04, which lacks the PipeWire packages it needs).
+- Orin NX: tested on one 8 GB module in a GNOME session at 1080p with hardware H.265 only. Not tested there: H.264, what happens when the client picks VP8 (the Orin NX has no VP8 hardware encoder), the login screen, other resolutions, several monitors, keyboard, clipboard and file transfer, a fresh JetPack 6 image, other Orin modules (the Orin Nano has no hardware encoder). While a session encodes, both clocks stay at their maximum, about 0.8 W more during the animation test; after the minimum is put back, the clocks themselves come down only when their governor next adjusts them to load.
 - Hardware encoding needs a width that is a multiple of 8 and an even height (1920×1080, 1280×720, 1024×768 work; 1366×768 falls back to software).
 - The server-side limit of the frame rate, see above.
 - Turning OpenGL flipping off while the screen is captured (see [What changed](#what-changed)) is tested in a GNOME session at 1080p only, not in a Unity session, at the login screen, at 4K or with several monitors; whether the locally attached monitor shows tearing during a session has not been checked. If RustDesk is killed during a session, flipping stays off until the service has started the next `--server`; after upgrading from 0.2.12 during a session it stays off until logout or reboot, once. Where the fallback runs instead, one pixel in the bottom-right corner stays close to black, and it has no effect while the GNOME Activities overview is open.
 - Reading the screen on a second thread when X reports a change (0.2.13, 0.2.14) is tested in a GNOME session at 1080p with hardware H.265 only, not at 4K, at the login screen, in a Unity session or with the software codecs; the timed fallback for unreported changes was not triggered in testing.
 - The release profile disables LTO and uses `codegen-units=16`, unlike upstream (4 GB of memory).
 - System service: with 0.2.2 it is tested that the `.deb` upgrades from 0.2.1 without downloads, that the service is enabled and runs, that `--server` and the connection manager start as the desktop user with the user's HOME, and that `sudo rustdesk --option` / `--password` work. In a password-authorized session through the service, H.264, H.265 and VP8 are all hardware-encoded and "Auto" picks H.265; under the 60 Hz workload H.265 runs at about 29 fps with ~14 ms per frame and VP8 at about 29 fps with ~16 ms, the same as when run directly as the desktop user. The other figures and feature tests above come from running it directly as the desktop user.
-- Login screen: with 0.3.0, after a logout the client reconnects to the login screen by itself in about 5 s (hardware H.265), and to the desktop about 1.5 s after logging in. Not verified: connecting right after boot before anyone has logged in, reconnecting after a reboot. Hardware-encoder failures are tested only with injected faults, at the encoder level and in a client session (see [BUILD.md](jetson/BUILD.md)). Not measured: end-to-end latency, client decoding load, image quality, long-term stability, power.
+- Login screen: with 0.3.0, after a logout the client reconnects to the login screen by itself in about 5 s (hardware H.265), and to the desktop about 1.5 s after logging in. Not verified: connecting right after boot before anyone has logged in, reconnecting after a reboot. Hardware-encoder failures are tested only with injected faults, at the encoder level and in a client session (see [BUILD.md](jetson/BUILD.md)). Not measured: end-to-end latency, client decoding load, image quality, long-term stability, power on the Nano (its power sensors need root).
 
 ## Build from source
 
@@ -196,6 +217,7 @@ Side effect: other programs that ask for Cantarell get this font. Undo with `sud
 |---|---|
 | `libs/scrap/src/common/jetson.rs` | Tegra hardware encoding |
 | `libs/scrap/src/x11/flipping.rs`, `ahead.rs`, `repaint.rs` | Screen capture: OpenGL flipping off, reading only when the screen changed, the repaint fallback |
+| `src/platform/jetson_clocks.rs` | Encoder clocks while encoding (where devfreq has an `.nvenc` node, such as the Orin NX) |
 | `jetson/BUILD.md` | Build, packaging and fallback testing |
 | `jetson/scripts/` | Packaging (`build-deb.sh`), measurement, CJK font |
 | `jetson/archive-1.2.0/` | Documents, patches, scripts and logs of the old 1.2.0 line (0.1.x) |
@@ -203,7 +225,7 @@ Side effect: other programs that ask for Cantarell get this font. Undo with `sud
 
 ## Versioning
 
-`<upstream version>-jetson.<own version>`, for example `1.5.5-jetson.0.3.1` (up to 0.2.15: `-nano.`, for example `1.5.3-nano.0.2.15`): the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official one (1.5.5), which peers use during negotiation. With 0.3.0 the repository was renamed from `Rustdesk-4-JetsonNano` to `Rustdesk-4-Jetson`; old links redirect. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2).
+`<upstream version>-jetson.<own version>`, for example `1.5.5-jetson.0.4.0` (up to 0.2.15: `-nano.`, for example `1.5.3-nano.0.2.15`): the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official one (1.5.5), which peers use during negotiation. With 0.3.0 the repository was renamed from `Rustdesk-4-JetsonNano` to `Rustdesk-4-Jetson`; old links redirect. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2).
 
 ## Star history
 

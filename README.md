@@ -160,11 +160,29 @@ With 0.2.1 these commands left root-owned files in the user's config directory; 
 - 0.2.15 is based on RustDesk 1.5.3, with the same capture and encoding code as 0.3.1. 0.4.0 was measured with the test package `1.5.5-jetson.0.3.1.1`, the same library as the release. With no session the board drew 4.8 W.
 - The encoder clocks went up within 1 s of connecting and back 5 s after disconnecting. In about 25 minutes of session one unreported change was found, the one that turns on the handling of early reports; the reads were never timed again.
 
+**Other codecs and resolutions (0.4.0, 2026-12-21, same machine, session through the system service):**
+
+| | 60 Hz animation | Encoding a frame |
+|---|---:|---:|
+| H.264, 1920×1080 at 120 Hz (3 runs) | 53–58 fps | 8.0–8.5 ms |
+| H.265, 1920×1080 at 60 Hz (2 runs) | 58–59 fps | 7.3–7.4 ms |
+| H.265, 1280×720 at 60 Hz (4 runs) | 56–59 fps | 3.9–4.3 ms |
+| H.265, 3840×2160 at 60 Hz (1 run) | 19–20 fps (limited by the client, see below) | 20–21 ms |
+
+- All hardware-encoded. The resolution was switched with `xrandr` during the session; the encoder was rebuilt each time and the session stayed up.
+- The 19–20 fps at 4K is not the Orin NX's limit: at 4K the Windows test client lowered the FPS it asks for to 19–22 by itself, while the Orin NX was reading about 37 new pictures per second. The Orin NX's own limit at 4K was not measured.
+
+**Features tested by hand (Orin NX, 0.4.0):**
+
+- Clipboard: text matches in both directions (including Chinese).
+- Keyboard: letters, digits, punctuation, Shift / Ctrl / Alt combinations, Enter, Tab, Backspace, Esc, Delete, Home, Page Down, an arrow key and F5, 27 key presses, all arrived correctly. The keys were sent one by one by a program on the Windows client, not typed on a physical keyboard; typing through an input method was not tested.
+- File transfer: a 5 MB file each way, SHA-256 equal on both sides.
+
 ## Limitations
 
 - Tested on **one** Jetson Nano and **one** Jetson Orin NX; every figure is a **single** run.
 - L4T R32.7 (Ubuntu 18.04) on the Nano and L4T R36.4 (Ubuntu 22.04) on the Orin NX; X11 only. No Wayland capture (the library is built on Ubuntu 18.04, which lacks the PipeWire packages it needs).
-- Orin NX: tested on one 8 GB module in a GNOME session at 1080p with hardware H.265 only. Not tested there: H.264, what happens when the client picks VP8 (the Orin NX has no VP8 hardware encoder), the login screen, other resolutions, several monitors, keyboard, clipboard and file transfer, a fresh JetPack 6 image, other Orin modules (the Orin Nano has no hardware encoder). While a session encodes, both clocks stay at their maximum, about 0.8 W more during the animation test; after the minimum is put back, the clocks themselves come down only when their governor next adjusts them to load.
+- Orin NX: tested on one 8 GB module in a GNOME session only. Not tested there: what happens when the client picks VP8 (the Orin NX has no VP8 hardware encoder), the login screen, several monitors, typing through an input method, audio, a fresh JetPack 6 image, other Orin modules (the Orin Nano has no hardware encoder). The frame rate at 4K was limited by the test client; the Orin NX's own limit was not measured. While a session encodes, both clocks stay at their maximum, about 0.8 W more during the animation test; after the minimum is put back, the clocks themselves come down only when their governor next adjusts them to load.
 - Hardware encoding needs a width that is a multiple of 8 and an even height (1920×1080, 1280×720, 1024×768 work; 1366×768 falls back to software).
 - The server-side limit of the frame rate, see above.
 - Turning OpenGL flipping off while the screen is captured (see [What changed](#what-changed)) is tested in a GNOME session at 1080p only, not in a Unity session, at the login screen, at 4K or with several monitors; whether the locally attached monitor shows tearing during a session has not been checked. If RustDesk is killed during a session, flipping stays off until the service has started the next `--server`; after upgrading from 0.2.12 during a session it stays off until logout or reboot, once. Where the fallback runs instead, one pixel in the bottom-right corner stays close to black, and it has no effect while the GNOME Activities overview is open.

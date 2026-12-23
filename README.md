@@ -64,8 +64,8 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 1080p animation at 42�
 Download `rustdesk-<version>-arm64.deb` (up to 0.2.15: `rustdesk-<version>-jetson-arm64.deb`) from [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases), then on the Jetson:
 
 ```bash
-sha256sum rustdesk-1.5.5-jetson.0.4.0-arm64.deb    # compare with SHA256SUMS from the release (optional)
-sudo apt install ./rustdesk-1.5.5-jetson.0.4.0-arm64.deb
+sha256sum rustdesk-1.5.5-jetson.0.4.1-arm64.deb    # compare with SHA256SUMS from the release (optional)
+sudo apt install ./rustdesk-1.5.5-jetson.0.4.1-arm64.deb
 systemctl is-active rustdesk                        # prints "active" when the install worked
 ```
 
@@ -75,7 +75,7 @@ systemctl is-active rustdesk                        # prints "active" when the i
 - All dependencies ship with the stock L4T image, so it installs offline (checked on the Nano; the Orin NX tested had the official package installed before, so nothing was downloaded there either, but a fresh JetPack 6 image is untested).
 - Remove with `sudo apt remove rustdesk` (`purge` also deletes `/root/.config/rustdesk`).
 - To upgrade, download the new `.deb` and run the same `apt install` again. Upgrading from 0.2.4 or older prints one line, `rm: cannot remove '/etc/systemd/system/rustdesk.service'`, from the old version's own removal script; it does not affect the result, and upgrades from 0.2.5 or later do not print it. A remote session open during the upgrade is interrupted for a few seconds at the end of the install and the client reconnects by itself (measured: about 4 s). This holds from 0.3.1 on: the one upgrade that starts from 0.3.0 or older, or from the official package, still stops the service about 15 s before the new one starts, and you have to connect again.
-- There is no automatic update; get new versions from Releases. RustDesk's built-in update check looks at official releases, not this project (its behaviour on the Nano is untested), and the official arm64 package does not install on Ubuntu 18.04 (on the Orin NX it does, but it replaces this build and has no hardware encoding), so do not update from there.
+- There is no automatic update; get new versions from Releases. RustDesk's built-in update check looks at official releases, not this project, so from 0.4.1 it does not run and the home page shows no update card (the check-for-updates setting has no effect). The official arm64 package does not install on Ubuntu 18.04 (on the Orin NX it does, but it replaces this build and has no hardware encoding), so do not update from there.
 
 > [!IMPORTANT]
 > If you used `install-permanent.sh` from this project's old 1.2.0 line, remove its systemd drop-in first, or the service keeps starting the old binary:
@@ -183,7 +183,7 @@ With 0.2.1 these commands left root-owned files in the user's config directory; 
 - Tested on **one** Jetson Nano and **one** Jetson Orin NX; every figure is a **single** run.
 - L4T R32.7 (Ubuntu 18.04) on the Nano and L4T R36.4 (Ubuntu 22.04) on the Orin NX; X11 only. No Wayland capture (the library is built on Ubuntu 18.04, which lacks the PipeWire packages it needs).
 - Orin NX: tested on one 8 GB module in a GNOME session only. Not tested there: what happens when the client picks VP8 (the Orin NX has no VP8 hardware encoder), the login screen, several monitors, typing through an input method, audio, a fresh JetPack 6 image, other Orin modules (the Orin Nano has no hardware encoder). The frame rate at 4K was limited by the test client; the Orin NX's own limit was not measured. While a session encodes, both clocks stay at their maximum, about 0.8 W more during the animation test; after the minimum is put back, the clocks themselves come down only when their governor next adjusts them to load.
-- Hardware encoding needs a width that is a multiple of 8 and an even height (1920×1080, 1280×720, 1024×768 work; 1366×768 falls back to software).
+- Hardware encoding needs an even width and height (up to 0.4.0 the width also had to be a multiple of 8, so 1366×768 fell back to software). Widths that are not a multiple of 8 are tested on the Orin NX at the encoder only, not in a session and not on the Nano.
 - The server-side limit of the frame rate, see above.
 - Turning OpenGL flipping off while the screen is captured (see [What changed](#what-changed)) is tested in a GNOME session at 1080p only, not in a Unity session, at the login screen, at 4K or with several monitors; whether the locally attached monitor shows tearing during a session has not been checked. If RustDesk is killed during a session, flipping stays off until the service has started the next `--server`; after upgrading from 0.2.12 during a session it stays off until logout or reboot, once. Where the fallback runs instead, one pixel in the bottom-right corner stays close to black, and it has no effect while the GNOME Activities overview is open.
 - Reading the screen on a second thread when X reports a change (0.2.13, 0.2.14) is tested in a GNOME session at 1080p with hardware H.265 only, not at 4K, at the login screen, in a Unity session or with the software codecs; the timed fallback for unreported changes was not triggered in testing.
@@ -243,7 +243,7 @@ Side effect: other programs that ask for Cantarell get this font. Undo with `sud
 
 ## Versioning
 
-`<upstream version>-jetson.<own version>`, for example `1.5.5-jetson.0.4.0` (up to 0.2.15: `-nano.`, for example `1.5.3-nano.0.2.15`): the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official one (1.5.5), which peers use during negotiation. With 0.3.0 the repository was renamed from `Rustdesk-4-JetsonNano` to `Rustdesk-4-Jetson`; old links redirect. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2).
+`<upstream version>-jetson.<own version>`, for example `1.5.5-jetson.0.4.1` (up to 0.2.15: `-nano.`, for example `1.5.3-nano.0.2.15`): the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official one (1.5.5), which peers use during negotiation. With 0.3.0 the repository was renamed from `Rustdesk-4-JetsonNano` to `Rustdesk-4-Jetson`; old links redirect. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2).
 
 ## Star history
 

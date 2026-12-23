@@ -144,8 +144,22 @@ pub struct JetsonEncoderConfig {
     pub keyframe_interval: Option<usize>,
 }
 
+// I420 has one chroma sample for every 2x2 pixels.
+fn size_supported(w: usize, h: usize) -> bool {
+    w > 0 && h > 0 && w % 2 == 0 && h % 2 == 0
+}
+
+// Strides of Y and of U and V in GStreamer's default I420 layout, which is what appsrc
+// buffers without a GstVideoMeta are taken to have: rows are padded to a multiple of 4
+// bytes. There is no padding when the width is a multiple of 8.
+fn i420_strides(w: usize) -> (usize, usize) {
+    let round_up_4 = |x: usize| (x + 3) / 4 * 4;
+    (round_up_4(w), round_up_4(w / 2))
+}
+
 /// The config for a negotiated H.264/H.265 session, or None when that codec is
-/// not available here.
+/// not available here or cannot take this size. A size is not a failure of the
+/// encoder: the codec stays available for the next one.
 pub fn encoder_config(
     format: CodecFormat,
     width: usize,
@@ -153,6 +167,10 @@ pub fn encoder_config(
     quality: f32,
     keyframe_interval: Option<usize>,
 ) -> Option<EncoderCfg> {
+    if !size_supported(width, height) {
+        log::warn!("no Jetson encoder for {}x{}, encoding in software", width, height);
+        return None;
+    }
     let (h264, h265) = available();
     let h265 = match format {
         CodecFormat::H264 if h264 => false,
@@ -313,9 +331,7 @@ impl Drop for Pipeline {
 
 impl Pipeline {
     fn new(codec: Codec, w: usize, h: usize, kbps: u32, keyint: Option<usize>) -> ResultType<Self> {
-        // The input is packed I420 (see JetsonEncoder::yuvfmt); for these sizes that
-        // is also GStreamer's default plane layout.
-        if w == 0 || h == 0 || w % 8 != 0 || h % 2 != 0 {
+        if !size_supported(w, h) {
             return Err(anyhow!("unsupported Jetson I420 geometry {}x{}", w, h));
         }
         gst::init()?;
@@ -371,12 +387,13 @@ impl Pipeline {
             .ok_or_else(|| anyhow!("missing encoder"))?;
         #[cfg(feature = "jetson-fault-test")]
         let fault_delay = pipe.get_by_name("faultdelay");
+        let (y_stride, uv_stride) = i420_strides(w);
         let this = Self {
             pipe,
             input,
             output,
             encoder,
-            frame_len: w * h * 3 / 2,
+            frame_len: (y_stride + uv_stride) * h,
             warmed_up: false,
             #[cfg(feature = "jetson-fault-test")]
             fault_delay,
@@ -609,16 +626,17 @@ impl EncoderApi for JetsonEncoder {
         }
     }
 
-    // Packed I420: the capture is converted straight into the layout the pipeline takes.
+    // The capture is converted straight into the layout the pipeline takes.
     fn yuvfmt(&self) -> EncodeYuvFormat {
         let (w, h) = (self.width, self.height);
+        let (y_stride, uv_stride) = i420_strides(w);
         EncodeYuvFormat {
             pixfmt: Pixfmt::I420,
             w,
             h,
-            stride: vec![w, w / 2, w / 2, 0],
-            u: w * h,
-            v: w * h + (w / 2) * (h / 2),
+            stride: vec![y_stride, uv_stride, uv_stride, 0],
+            u: y_stride * h,
+            v: y_stride * h + uv_stride * (h / 2),
         }
     }
 

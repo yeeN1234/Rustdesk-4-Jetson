@@ -84,13 +84,14 @@ ln -sf cc tools/aarch64-linux-gnu-gcc && ln -sf cc tools/aarch64-linux-gnu-g++
 ## 打包 .deb
 
 ```bash
-bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.4.0 out/
+bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.4.1 out/
 ```
 
-腳本只換掉官方安裝包裡的 `librustdesk.so`、改寫 control（版本、說明、依賴），systemd 服務沿用官方；
+腳本只換掉官方安裝包裡的 `librustdesk.so`、改寫 control（版本、說明、依賴）；systemd 服務檔加上 `Restart=on-failure`、`RestartSec=3`（0.4.1 起，服務異常結束後自動重開），其餘沿用官方；
 安裝腳本也沿用官方，只改四行，把升級時多餘的訊息收掉（`prerm` 的 `rm` 改 `rm -f`、`preinst` 停止服務的輸出不顯示、`prerm` 的 `systemctl disable` 與 `postinst` 的 `systemctl enable` 加 `--quiet`）。
 依賴拿掉了 18.04 沒有的 `gstreamer1.0-pipewire`（只有 Wayland 擷取用得到）與程式沒有呼叫的 `curl`，
 加上函式庫實際連結到的 GStreamer、PulseAudio、libXtst、libXcursor，在一般 L4T 映像上不必連網就能安裝。
+複製貼上檔案要用 `fusermount`，由 `fuse3` 或 `fuse` 提供，0.4.1 起列在 Recommends（缺了只影響這項功能，不擋安裝）。
 官方 1.5.5 起附 DRM 擷取用的 `usr/lib/rustdesk/libdrmtap.so*`（要 GLIBC 2.34），本版沒有開 `drm` 功能、不會載入它，打包時拿掉；
 傳入的函式庫若含 `drmtap` 字串，腳本會停下。
 0.3.1 起升級時不先停服務：`prerm` 在升級時不動作、`preinst` 在升級時不停服務、`postinst` 最後用 `systemctl restart`，

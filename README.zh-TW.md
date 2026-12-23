@@ -64,8 +64,8 @@
 到 [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 下載 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `rustdesk-<版本>-jetson-arm64.deb`），在 Jetson 上：
 
 ```bash
-sha256sum rustdesk-1.5.5-jetson.0.4.0-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
-sudo apt install ./rustdesk-1.5.5-jetson.0.4.0-arm64.deb
+sha256sum rustdesk-1.5.5-jetson.0.4.1-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
+sudo apt install ./rustdesk-1.5.5-jetson.0.4.1-arm64.deb
 systemctl is-active rustdesk                        # 顯示 active 即安裝成功
 ```
 
@@ -75,7 +75,7 @@ systemctl is-active rustdesk                        # 顯示 active 即安裝成
 - 依賴都是 L4T 映像內建的套件，離線也能安裝（在 Nano 上確認過；測試用的 Orin NX 原本裝過官方版，也沒有另外下載套件，全新的 JetPack 6 映像沒有驗證）。
 - 移除：`sudo apt remove rustdesk`（`purge` 會一併刪除 `/root/.config/rustdesk`）。
 - 升級：下載新版 `.deb`，再執行一次同樣的 `apt install`。從 0.2.4 以前的版本升上來時會出現一行 `rm: cannot remove '/etc/systemd/system/rustdesk.service'`，是舊版自己的移除腳本印的，不影響結果；從 0.2.5 以後的版本升級不會出現。升級時若有遠端連線，連線只在安裝的最後一步中斷幾秒，客戶端會自己連回（實測約 4 秒）。這是 0.3.1 起的行為：從 0.3.0 以前的版本或官方版升上來的那一次，服務仍會先停約 15 秒，要手動重新連線。
-- 沒有自動更新，新版要自己到 Releases 下載。RustDesk 內建的更新檢查對象是官方版本，不是本專案（在 Nano 上的行為未驗證）；官方的 arm64 安裝包在 Ubuntu 18.04 上裝不起來（Orin NX 上裝得起來，但會換掉本版，也沒有硬體編碼），請勿從那裡更新。
+- 沒有自動更新，新版要自己到 Releases 下載。RustDesk 內建的更新檢查對象是官方版本，不是本專案，0.4.1 起不再檢查，首頁不會出現更新提示（設定裡的「啟動時檢查更新」因此沒有作用）；官方的 arm64 安裝包在 Ubuntu 18.04 上裝不起來（Orin NX 上裝得起來，但會換掉本版，也沒有硬體編碼），請勿從那裡更新。
 
 > [!IMPORTANT]
 > 用過本專案舊版（1.2.0 線）`install-permanent.sh` 的機器，先移除它留下的 systemd drop-in，否則服務仍會啟動舊執行檔：
@@ -183,7 +183,7 @@ sudo rustdesk --password <固定密碼>
 - 只在**一台** Jetson Nano 和**一台** Jetson Orin NX 上測過；每組數據為**單輪**量測。
 - Nano 適用 L4T R32.7（Ubuntu 18.04），Orin NX 適用 L4T R36.4（Ubuntu 22.04），都只支援 X11。不支援 Wayland 擷取（函式庫在 Ubuntu 18.04 上編譯，18.04 沒有所需的 PipeWire 套件）。
 - Orin NX：只在一片 8 GB 模組、GNOME 工作階段測過。沒有在 Orin NX 上測的：客戶端選 VP8 時的行為（Orin NX 沒有 VP8 硬體編碼器）、登入畫面、多螢幕、輸入法打字、音訊、全新的 JetPack 6 映像、其他 Orin 模組（Orin Nano 沒有硬體編碼器）。4K 的 fps 受測試用客戶端限制，Orin NX 本身的上限沒有量到。連線編碼時兩個時脈維持最高，動畫測試時整機多耗約 0.8 W；最低時脈放回之後，實際時脈要等調節器下次依負載調整才會降下來。
-- 畫面寬度須為 8 的倍數、高度為偶數才走硬體（1920×1080、1280×720、1024×768 可以；1366×768 會改用軟體編碼）。
+- 畫面寬、高都是偶數才走硬體（0.4.0 以前寬度還要是 8 的倍數，1366×768 會改用軟體編碼）。寬度不是 8 的倍數的尺寸，只在 Orin NX 上直接對編碼器測過，沒有在實際連線中測，也沒有在 Nano 上測。
 - 幀率受限於伺服器端，見上。
 - 擷取畫面期間關掉 OpenGL 翻頁（見[改了什麼](#改了什麼)）只在 GNOME 工作階段、1080p 測過，Unity 工作階段、登入畫面、4K 與多螢幕沒有測；連線期間本機螢幕會不會撕裂也沒有確認。RustDesk 在連線中被強制結束時，翻頁會維持關閉到服務啟動下一個 `--server`；從 0.2.12 在連線中升級上來的那一次，會維持關閉到登出或重開機。改用補畫時，螢幕右下角有一個像素固定是接近黑色，GNOME「活動」總覽開著時補畫沒有作用。
 - 由另一個執行緒在 X 通知有變時讀畫面（0.2.13、0.2.14）只在 GNOME 工作階段、1080p、硬體 H.265 測過，4K、登入畫面、Unity 工作階段與軟體編碼沒有測；沒通知的變化改回定時讀的那條路，測試中沒有觸發過。
@@ -243,7 +243,7 @@ sudo jetson/scripts/install-cjk-font.sh ~/rustdesk-cjk-font
 
 ## 版本號
 
-`官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.4.0`（0.2.15 以前是 `-nano.`，例如 `1.5.3-nano.0.2.15`）：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的版本（1.5.5，連線協商用）。0.3.0 起 repo 由 `Rustdesk-4-JetsonNano` 改名為 `Rustdesk-4-Jetson`，舊網址會自動轉過去。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2)。
+`官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.4.1`（0.2.15 以前是 `-nano.`，例如 `1.5.3-nano.0.2.15`）：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的版本（1.5.5，連線協商用）。0.3.0 起 repo 由 `Rustdesk-4-JetsonNano` 改名為 `Rustdesk-4-Jetson`，舊網址會自動轉過去。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2)。
 
 ## 星星數變化
 

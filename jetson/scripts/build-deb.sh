@@ -4,7 +4,7 @@
 # 用法：build-deb.sh <官方.deb> <liblibrustdesk.so> <版本> [輸出目錄]
 # 例：  build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.3.0 out
 #
-# 只換掉 usr/share/rustdesk/lib/librustdesk.so、改寫 control，其餘檔案沿用官方安裝包；
+# 只換掉 usr/share/rustdesk/lib/librustdesk.so、改寫 control、讓服務異常結束時自動重開，其餘檔案沿用官方安裝包；
 # 安裝腳本也沿用，只改 prerm、preinst、postinst 共四行，收掉升級時多餘的訊息。
 # 不會放入任何設定檔或伺服器金鑰。需要 dpkg-deb 1.19 以上（Ubuntu 18.04 即可）。
 set -euo pipefail
@@ -67,6 +67,12 @@ grep -q '\[ "\$1" = upgrade \] || service rustdesk stop >/dev/null 2>&1 || true'
 sed -i 's#^\([[:space:]]*\)systemctl start rustdesk$#\1systemctl restart rustdesk#' "$root/DEBIAN/postinst"
 grep -q '^[[:space:]]*systemctl restart rustdesk$' "$root/DEBIAN/postinst" || { echo "官方 postinst 的內容和預期不同，未能把 systemctl start 改成 restart" >&2; exit 1; }
 
+# 官方的服務檔沒有 Restart，服務異常結束後要有人到機器前重開，遠端才連得上。
+# 用 systemctl stop 停止不算異常，不會被重開。
+unit=$root/usr/share/rustdesk/files/systemd/rustdesk.service
+sed -i 's/^Type=simple$/Type=simple\nRestart=on-failure\nRestartSec=3/' "$unit"
+[ "$(grep '^Restart' "$unit" | tr '\n' ' ')" = "Restart=on-failure RestartSec=3 " ] || { echo "官方服務檔的內容和預期不同，未能加上自動重開" >&2; exit 1; }
+
 # 安裝包只應含 usr/ 底下的程式與資源。
 extra=$(cd "$root" && find . -mindepth 1 -maxdepth 1 ! -name usr ! -name DEBIAN)
 [ -z "$extra" ] || { echo "官方安裝包含有 usr/ 以外的檔案：$extra" >&2; exit 1; }
@@ -101,11 +107,21 @@ Runtime switches (environment of the rustdesk service):
   RUSTDESK_JETSON_H26X=0      do not offer H.264 / H.265
   RUSTDESK_MOUSE_COALESCE=0   do not coalesce queued mouse moves
   RUSTDESK_JETSON_CLOCKS=0    do not raise the encoder clocks while encoding (Orin NX)
+  RUSTDESK_X11_NO_FLIP=0      leave OpenGL flipping on while the screen is captured
+  RUSTDESK_X11_REPAINT_NUDGE=0
+                              no extra repaints when flipping stays on
+  RUSTDESK_X11_CAPTURE_AHEAD=0
+                              read the screen in the capture loop, not on its own thread
+Set them with "sudo systemctl edit rustdesk", for example:
+  [Service]
+  Environment=RUSTDESK_JETSON_H26X=0
 EOF
 chmod 0644 "$doc/README.jetson"
 
 # 18.04 沒有 gstreamer1.0-pipewire（只有 Wayland 擷取用得到），curl 程式本身沒有呼叫，
 # 這兩個拿掉，離線也能安裝。其餘是 librustdesk.so 與 Flutter 介面實際連結到的函式庫。
+# fuse 提供 fusermount，檔案的複製貼上要用；缺了只影響這項功能，所以放在 Recommends，不擋安裝。
+# fuse3 排在前面：22.04 上裝 fuse 會移除 fuse3。
 cat > "$root/DEBIAN/control" <<EOF
 Package: rustdesk
 Section: net
@@ -115,7 +131,7 @@ Architecture: arm64
 Maintainer: yeeN1234 <92346271+yeeN1234@users.noreply.github.com>
 Homepage: https://github.com/yeeN1234/Rustdesk-4-Jetson
 Depends: libgtk-3-0t64 | libgtk-3-0, libxcb-randr0, libxdo3 | libxdo4, libxfixes3, libxcb-shape0, libxcb-xfixes0, libasound2t64 | libasound2, libsystemd0, libva2, libva-drm2, libva-x11-2, libpulse0, libxtst6, libxcursor1, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base
-Recommends: nvidia-l4t-gstreamer, libayatana-appindicator3-1 | libappindicator3-1
+Recommends: nvidia-l4t-gstreamer, fuse3 | fuse, libayatana-appindicator3-1 | libappindicator3-1
 Description: RustDesk $upstream remote desktop, Jetson build (unofficial)
  Official RustDesk $upstream user interface with librustdesk.so rebuilt for
  L4T R32.7 (Ubuntu 18.04), using the Tegra hardware encoders for VP8, H.264

@@ -1067,7 +1067,9 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 }
 
 pub fn check_software_update() {
-    if is_custom_client() {
+    // The check compares with the official releases, whose arm64 package does not install on
+    // Ubuntu 18.04 and elsewhere replaces this build with one without the Tegra encoders.
+    if is_custom_client() || cfg!(feature = "jetson") {
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);

@@ -14,8 +14,10 @@
 //! changes of the root window. Under a compositor that is one report per presented frame, always
 //! for the whole screen: about two a second on an idle desktop, and during a 60 Hz animation 49 a
 //! second, of which 45 gave a new picture when read at once. So the screen is read when a report
-//! comes in and no picture is waiting to be taken; while one is waiting, the newer one is read
-//! shortly before the caller is expected back, going by its previous interval.
+//! comes in and no picture is waiting to be taken. If two consecutive reports yield duplicates,
+//! group closely spaced reports for at most MIN_GAP, aiming to finish within the caller's frame
+//! interval. A new picture ends the grouping. While a picture is waiting, refresh it using the
+//! previous interval between takes.
 //! An unchanged screen is not read at all, except for a check every CHECK_EVERY: should those
 //! checks find changes that were not reported, UNREPORTED_LIMIT within UNREPORTED_WINDOW, or
 //! should there be no DAMAGE extension, the reads are timed by the caller's interval alone, as
@@ -60,6 +62,8 @@ const MARGIN: Duration = Duration::from_millis(2);
 const MAX_INTERVAL: Duration = Duration::from_millis(250);
 // Reads start at least this far apart, however fast the reports come.
 const MIN_GAP: Duration = Duration::from_millis(8);
+// A single duplicate can be an early report of a real change.
+const DUPLICATE_LIMIT: u8 = 2;
 // Without a report, the screen is still read this often,
 const CHECK_EVERY: Duration = Duration::from_millis(250);
 // and after this many changes found that way within the window, reports are no longer relied on.
@@ -87,6 +91,64 @@ const MAX_AGE: Duration = Duration::from_millis(10);
 // and how long the caller waits for X before it reports that nothing changed.
 const WAIT: Duration = Duration::from_secs(1);
 const REPORT: Duration = Duration::from_secs(5);
+
+// At 1080p on Nano a synchronous read starting at the same time as the next
+// draw can leave root DAMAGE arriving on alternate refreshes. Try moving the
+// read past the draw, but stop quickly if this really is a 30 Hz source.
+#[derive(Default)]
+struct NanoCadence {
+    slow: u8,
+    shifted: u8,
+}
+
+impl NanoCadence {
+    fn for_screen(w: u16, h: u16) -> Option<Self> {
+        if (w, h) != (1920, 1080) {
+            return None;
+        }
+        let model = match std::fs::read("/proc/device-tree/model") {
+            Ok(model) => model,
+            Err(e) => {
+                log::trace!("X11: Jetson model unavailable: {}", e);
+                return None;
+            }
+        };
+        let name = model.strip_suffix(&[0]).unwrap_or(&model);
+        (name == b"NVIDIA Jetson Nano" || name.starts_with(b"NVIDIA Jetson Nano "))
+            .then(Self::default)
+    }
+
+    fn report(&mut self, since_read: Duration) {
+        match since_read.as_millis() {
+            27..=38 => {
+                self.slow = self.slow.saturating_add(1);
+                if self.slow == 2 {
+                    self.shifted = 18;
+                } else if self.slow >= 4 {
+                    self.shifted = 0;
+                }
+            }
+            11..=22 => {
+                self.slow = 0;
+                self.shifted = self.shifted.saturating_sub(1);
+            }
+            _ => *self = Self::default(),
+        }
+    }
+
+    fn delay(&self) -> Duration {
+        Duration::from_millis(if self.shifted > 0 { 2 } else { 0 })
+    }
+}
+
+// poll() takes whole milliseconds. Use the same rounding when comparing two read times.
+fn poll_ms(now: Instant, at: Instant) -> libc::c_int {
+    let delay = at.saturating_duration_since(now);
+    if delay <= Duration::from_micros(200) {
+        return 0;
+    }
+    ((delay.as_micros() + 999) / 1000).min(1000) as libc::c_int
+}
 
 struct Segment {
     shmid: i32,
@@ -159,6 +221,9 @@ struct State {
     dirty: bool,                  // damage reported since the last read began,
     dirty_since: Option<Instant>, // the first of it then
     waiting: bool,                // the caller is waiting for a picture
+    deadline: Option<Instant>,    // end of this frame interval, even without a take
+    duplicates: u8,               // consecutive unchanged reads prompted by reports
+    deferring: bool,              // stays set until this read finishes, even across log intervals
     // Timed by the caller:
     not_before: Option<Instant>, // a read is wanted, from then on
     // Since the last report in the log:
@@ -167,12 +232,60 @@ struct State {
     rereads: u32,
     unreported: u32,
     read_us: u64,
+    deferred: u32,
+    deferred_new: u32,
 }
 
 impl State {
     // The picture that waits to be taken, if it is a new one.
     fn stock(&self) -> Option<usize> {
         self.grab.as_ref().filter(|g| g.changed).map(|g| g.segment)
+    }
+
+    // With sparse changes, the time between takes can span many calls to frame().
+    // Bound the delay from the first report, including at low requested frame rates.
+    fn after_duplicates(&self, now: Instant, last_end: Instant) -> Instant {
+        if self.duplicates < DUPLICATE_LIMIT {
+            return now;
+        }
+        let (Some(first), Some(deadline)) = (self.dirty_since, self.deadline) else {
+            return now;
+        };
+        if first > last_end + MIN_GAP {
+            return now; // an isolated repaint
+        }
+        deadline
+            .checked_sub(self.took + MARGIN)
+            .unwrap_or(now)
+            .min(first + MIN_GAP)
+            .max(now)
+    }
+
+    // Only count a read once, even if several reports or pipe wakeups interrupt the wait.
+    fn read_timeout(&mut self, now: Instant, regular: Instant, at: Instant) -> libc::c_int {
+        let ms = poll_ms(now, at);
+        if at > regular && ms > poll_ms(now, regular) {
+            self.deferring = true;
+        }
+        ms
+    }
+
+    fn record_read(&mut self, result: Option<bool>, check: bool, reread: bool) {
+        let changed = result == Some(true);
+        let reported = self.events && !check && !reread;
+        self.duplicates = if reported && result == Some(false) {
+            self.duplicates.saturating_add(1)
+        } else {
+            0
+        };
+        self.reads += 1;
+        self.new += changed as u32;
+        self.rereads += reread as u32;
+        if self.deferring && reported {
+            self.deferred += 1;
+            self.deferred_new += changed as u32;
+        }
+        self.deferring = false;
     }
 
     // When a newer picture is read while one still waits to be taken.
@@ -225,7 +338,7 @@ impl Reader {
     }
 
     // Sleeps until X sends something, the caller writes to the pipe, or the time is up.
-    unsafe fn sleep(&self, fd: libc::c_int, timeout: Duration) {
+    unsafe fn sleep(&self, fd: libc::c_int, ms: libc::c_int) {
         let mut fds = [
             libc::pollfd {
                 fd,
@@ -238,7 +351,6 @@ impl Reader {
                 revents: 0,
             },
         ];
-        let ms = ((timeout.as_micros() + 999) / 1000).min(1000) as libc::c_int;
         libc::poll(fds.as_mut_ptr(), 2, ms);
         if fds[1].revents != 0 {
             let mut bytes = [0u8; 64];
@@ -246,8 +358,8 @@ impl Reader {
         }
     }
 
-    // Reads the screen into `target`. True: it is not the picture in `reference`.
-    unsafe fn read(&self, target: usize, reference: Option<usize>) -> bool {
+    // A missing reply is not evidence of a duplicate.
+    unsafe fn read(&self, target: usize, reference: Option<usize>) -> Option<bool> {
         let cookie = xcb_shm_get_image_unchecked(
             self.c,
             self.root,
@@ -262,20 +374,21 @@ impl Reader {
         );
         let reply = xcb_shm_get_image_reply(self.c, cookie, ptr::null_mut());
         if reply.is_null() {
-            return false;
+            return None;
         }
         libc::free(reply as *mut _);
-        match reference {
+        Some(match reference {
             Some(reference) => {
                 slice::from_raw_parts(self.buffer[target], self.size)
                     != slice::from_raw_parts(self.buffer[reference], self.size)
             }
             None => true,
-        }
+        })
     }
 
     unsafe fn run(self) {
         let fd = xcb_get_file_descriptor(self.c);
+        let mut cadence = NanoCadence::for_screen(self.rect.2, self.rect.3);
         let mut last_start: Option<Instant> = None;
         let mut last_end = Instant::now();
         // When the checks found changes without a report, within UNREPORTED_WINDOW.
@@ -306,6 +419,11 @@ impl Reader {
                 break;
             }
             if damaged {
+                if !state.dirty && !settle {
+                    if let (Some(cadence), Some(last)) = (&mut cadence, last_start) {
+                        cadence.report(now.saturating_duration_since(last));
+                    }
+                }
                 state.dirty = true;
                 state.dirty_since.get_or_insert(now);
                 suspect = None;
@@ -373,7 +491,20 @@ impl Reader {
                 Some(t) if settle && state.events && state.dirty && !rereading => {
                     at.max(t + AFTER_REPORT)
                 }
+                Some(t) if state.events && !settle && !rereading => {
+                    match &cadence {
+                        Some(cadence) => at.max(t + cadence.delay()),
+                        None => at,
+                    }
+                }
                 _ => at,
+            };
+            // Compare with the ordinary schedule, including MIN_GAP and AFTER_REPORT.
+            let regular = at;
+            let at = if state.events && state.dirty && !rereading && state.grab.is_none() {
+                at.max(state.after_duplicates(now, last_end))
+            } else {
+                at
             };
             let at = suspect.map(|t| at.min(t + REPORT_GRACE)).unwrap_or(at);
             // A re-read still to come is waited for; one that is due made the screen dirty above.
@@ -381,9 +512,10 @@ impl Reader {
                 Some(t) if t < at => (t, false),
                 _ => (at, check),
             };
-            if at > now + Duration::from_micros(200) {
+            let ms = state.read_timeout(now, regular, at);
+            if ms > 0 {
                 drop(state);
-                self.sleep(fd, at - now);
+                self.sleep(fd, ms);
                 continue;
             }
             if !state.events {
@@ -406,7 +538,8 @@ impl Reader {
             drop(state);
 
             let started = Instant::now();
-            let changed = self.read(target, reference);
+            let result = self.read(target, reference);
+            let changed = result == Some(true);
             let done = Instant::now();
             last_start = Some(started);
             last_end = done;
@@ -432,9 +565,7 @@ impl Reader {
             let mut state = self.shared.state.lock().unwrap();
             state.reading = false;
             state.took = done - started;
-            state.reads += 1;
-            state.new += changed as u32;
-            state.rereads += was_reread as u32;
+            state.record_read(result, check, was_reread);
             state.read_us += state.took.as_micros() as u64;
             if late {
                 state.dirty = true;
@@ -470,6 +601,7 @@ pub struct Ahead {
     waited_us: u64,
     age_us: u64,
     since: Instant,
+    quiet_periods: u8,
     // Dropped after the thread is joined, see Drop.
     _segments: Vec<Segment>,
 }
@@ -598,6 +730,7 @@ impl Ahead {
                 waited_us: 0,
                 age_us: 0,
                 since: Instant::now(),
+                quiet_periods: 0,
                 _segments: segments,
             })
         }
@@ -619,8 +752,28 @@ impl Ahead {
         if secs < REPORT {
             return;
         }
+        // Always close the five-second window. Otherwise the first active
+        // report after a long pause would mix motion with idle samples.
+        if report_due(&mut self.quiet_periods, state.new != 0 || self.taken != 0) {
+            self.log_report(state, secs);
+        }
+        state.reads = 0;
+        state.new = 0;
+        state.rereads = 0;
+        state.unreported = 0;
+        state.read_us = 0;
+        state.deferred = 0;
+        state.deferred_new = 0;
+        self.taken = 0;
+        self.again = 0;
+        self.waited_us = 0;
+        self.age_us = 0;
+        self.since = Instant::now();
+    }
+
+    fn log_report(&self, state: &State, secs: Duration) {
         log::info!(
-            "X11 capture ({}): {} reads ({} new, {} again after a change, {} unreported) and {} handed out in {:.1}s, read avg {:.1} ms, waited avg {:.1} ms, age avg {:.1} ms, {} waited for a newer one",
+            "X11 capture ({}): {} reads ({} new, {} again after a change, {} unreported) and {} handed out in {:.1}s, read avg {:.1} ms, waited avg {:.1} ms, age avg {:.1} ms, {} waited for a newer one, {} deferred ({} new)",
             if state.events { "on reports" } else { "timed" },
             state.reads,
             state.new,
@@ -631,18 +784,10 @@ impl Ahead {
             state.read_us as f64 / state.reads.max(1) as f64 / 1000.0,
             self.waited_us as f64 / self.taken.max(1) as f64 / 1000.0,
             self.age_us as f64 / self.taken.max(1) as f64 / 1000.0,
-            self.again
+            self.again,
+            state.deferred,
+            state.deferred_new
         );
-        state.reads = 0;
-        state.new = 0;
-        state.rereads = 0;
-        state.unreported = 0;
-        state.read_us = 0;
-        self.taken = 0;
-        self.again = 0;
-        self.waited_us = 0;
-        self.age_us = 0;
-        self.since = Instant::now();
     }
 
     pub fn frame(&mut self) -> io::Result<&[u8]> {
@@ -653,6 +798,10 @@ impl Ahead {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         if state.events {
+            // Never move a pending read to a later interval, even if this call races it.
+            if !state.dirty {
+                state.deadline = Some(called + self.wait);
+            }
             // The picture that waits, if any, and whether it is worth waiting for a newer one.
             let had = state.grab.as_ref().map(|g| g.done);
             let stale = had
@@ -754,5 +903,165 @@ impl Drop for Ahead {
         unsafe {
             libc::close(self.pipe);
         }
+    }
+}
+
+// Keep the first idle interval, then one sample per minute until motion resumes.
+fn report_due(quiet_periods: &mut u8, active: bool) -> bool {
+    if active {
+        *quiet_periods = 0;
+        return true;
+    }
+    let due = *quiet_periods == 0;
+    *quiet_periods = (*quiet_periods + 1) % 12;
+    due
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nano_moves_reads_only_for_a_burst_of_alternate_refreshes() {
+        let mut timing = NanoCadence::default();
+        let mut delay = |ms| {
+            timing.report(Duration::from_millis(ms));
+            timing.delay().as_millis()
+        };
+        assert_eq!([16, 33, 16, 33, 33, 16, 16, 80].map(&mut delay), [0, 0, 0, 0, 2, 2, 2, 0]);
+        assert_eq!([33; 6].map(&mut delay), [0, 2, 2, 0, 0, 0]);
+    }
+
+    #[test]
+    fn idle_logging_keeps_the_first_sample_and_resumes_immediately() {
+        let mut quiet = 0;
+        assert!(report_due(&mut quiet, false));
+        for _ in 0..11 {
+            assert!(!report_due(&mut quiet, false));
+        }
+        assert!(report_due(&mut quiet, false));
+        assert!(report_due(&mut quiet, true));
+        assert!(report_due(&mut quiet, true));
+        assert!(report_due(&mut quiet, false));
+        assert!(!report_due(&mut quiet, false));
+    }
+
+    #[test]
+    fn a_burst_after_duplicates_keeps_the_first_read_deadline() {
+        let ms = Duration::from_millis;
+        let first = Instant::now();
+        let mut state = State {
+            dirty_since: Some(first),
+            deadline: Some(first + ms(13)),
+            took: ms(5),
+            duplicates: DUPLICATE_LIMIT,
+            ..Default::default()
+        };
+        let due = first + ms(6);
+        assert_eq!(state.after_duplicates(first, first), due);
+        assert_eq!(state.after_duplicates(first + ms(3), first), due);
+        state.deadline = Some(first + ms(100));
+        assert_eq!(state.after_duplicates(first, first), first + MIN_GAP);
+    }
+
+    #[test]
+    fn isolated_or_already_due_reports_are_not_delayed() {
+        let last = Instant::now();
+        let now = last + Duration::from_millis(50);
+        let mut state = State {
+            dirty_since: Some(now),
+            deadline: Some(now + Duration::from_millis(16)),
+            duplicates: DUPLICATE_LIMIT,
+            ..Default::default()
+        };
+        assert_eq!(state.after_duplicates(now, last), now);
+        state.deadline = Some(now + MARGIN);
+        assert_eq!(state.after_duplicates(now, now), now);
+    }
+
+    #[test]
+    fn only_consecutive_duplicates_enable_grouping_and_a_change_ends_it() {
+        let now = Instant::now();
+        let mut state = State {
+            events: true,
+            dirty_since: Some(now),
+            deadline: Some(now + Duration::from_millis(16)),
+            ..Default::default()
+        };
+        state.record_read(Some(false), false, false);
+        assert_eq!(state.after_duplicates(now, now), now);
+        state.record_read(Some(false), false, false);
+        assert_eq!(state.after_duplicates(now, now), now + MIN_GAP);
+        for _ in 0..300 {
+            state.record_read(Some(false), false, false);
+        }
+        assert_eq!(state.after_duplicates(now, now), now + MIN_GAP);
+        state.record_read(Some(true), false, false);
+        assert_eq!(state.after_duplicates(now, now), now);
+    }
+
+    #[test]
+    fn checks_rereads_and_missing_replies_break_the_run() {
+        let mut state = State {
+            events: true,
+            ..Default::default()
+        };
+        for (result, check, reread) in [
+            (Some(false), true, false),
+            (Some(false), false, true),
+            (Some(true), false, true),
+            (None, false, false),
+        ] {
+            state.record_read(Some(false), false, false);
+            state.record_read(result, check, reread);
+            assert_eq!(state.duplicates, 0);
+        }
+        state.events = false;
+        state.record_read(Some(false), false, false);
+        assert_eq!(state.duplicates, 0);
+    }
+
+    #[test]
+    fn ordinary_waits_and_rounding_are_not_counted_as_deferrals() {
+        let now = Instant::now();
+        let mut state = State {
+            events: true,
+            ..Default::default()
+        };
+        let usual = now + AFTER_REPORT;
+        assert_eq!(state.read_timeout(now, usual, usual), 4);
+        assert_eq!(state.read_timeout(now, now + MIN_GAP, now + MIN_GAP), 8);
+        let same_ms = usual - Duration::from_micros(400);
+        assert_eq!(state.read_timeout(now, same_ms, usual), 4);
+        assert_eq!(
+            state.read_timeout(now, now, now + Duration::from_micros(200)),
+            0
+        );
+        state.record_read(Some(true), false, false);
+        assert_eq!((state.deferred, state.deferred_new), (0, 0));
+    }
+
+    #[test]
+    fn count_each_deferred_read_once_when_it_finishes() {
+        let now = Instant::now();
+        let mut state = State {
+            events: true,
+            ..Default::default()
+        };
+        let due = now + MIN_GAP;
+        assert_eq!(state.read_timeout(now, now + AFTER_REPORT, due), 8);
+        assert_eq!(
+            state.read_timeout(now + AFTER_REPORT, now + AFTER_REPORT, due),
+            4
+        );
+        assert_eq!(state.read_timeout(due, due, due), 0);
+        assert_eq!(state.deferred, 0);
+        state.record_read(Some(true), false, false);
+        state.record_read(Some(true), false, false);
+        assert_eq!((state.deferred, state.deferred_new), (1, 1));
+        state.read_timeout(now, now, due);
+        state.record_read(Some(false), false, false);
+        assert_eq!((state.deferred, state.deferred_new), (2, 1));
+        assert_eq!((state.reads, state.new), (3, 2));
     }
 }

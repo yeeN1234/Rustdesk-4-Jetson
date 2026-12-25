@@ -266,10 +266,55 @@ pub struct EncodeYuvFormat {
     pub v: usize,
 }
 
-#[cfg(x11)]
+#[cfg(all(x11, any(not(feature = "jetson"), feature = "drm")))]
 #[inline]
 pub fn is_x11() -> bool {
     base::platform::linux::is_x11_or_headless()
+}
+
+// The display service calls Display::all every 300 ms. As in get_display_server_cached,
+// retry early boot answers soon. DRM's greeter detection needs a fresh answer each time.
+#[cfg(all(x11, feature = "jetson", not(feature = "drm")))]
+pub fn is_x11() -> bool {
+    use std::{sync::Mutex, time::Instant};
+    static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    if let Some((expires, x11)) = *CACHE.lock().unwrap() {
+        if Instant::now() < expires {
+            return x11;
+        }
+    }
+    // A slow logind must not hold the cache lock.
+    let (x11, ttl) = display_server_answer(&base::platform::linux::get_display_server());
+    *CACHE.lock().unwrap() = Some((Instant::now() + ttl, x11));
+    x11
+}
+
+#[cfg(all(x11, any(test, all(feature = "jetson", not(feature = "drm")))))]
+fn display_server_answer(server: &str) -> (bool, std::time::Duration) {
+    use base::platform::linux::{DISPLAY_SERVER_WAYLAND, DISPLAY_SERVER_X11};
+    use std::time::Duration;
+    match server {
+        DISPLAY_SERVER_X11 => (true, Duration::from_secs(30)),
+        DISPLAY_SERVER_WAYLAND => (false, Duration::from_secs(30)),
+        _ => (true, Duration::from_secs(2)),
+    }
+}
+
+#[cfg(all(test, x11))]
+mod display_server_tests {
+    use super::display_server_answer;
+    use std::time::Duration;
+
+    #[test]
+    fn headless_answers_use_x11_but_expire_early() {
+        let stable = Duration::from_secs(30);
+        let transient = Duration::from_secs(2);
+        assert_eq!(display_server_answer("x11"), (true, stable));
+        assert_eq!(display_server_answer("wayland"), (false, stable));
+        for answer in ["tty", ""] {
+            assert_eq!(display_server_answer(answer), (true, transient));
+        }
+    }
 }
 
 #[cfg(x11)]

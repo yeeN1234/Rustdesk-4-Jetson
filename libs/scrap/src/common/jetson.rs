@@ -221,6 +221,55 @@ enum Codec {
     H265,
 }
 
+// Only the NVMM link changes. appsrc still receives the same padded I420.
+// On Nano this saves about 3 ms at 1080p. Orin showed no consistent gain.
+fn prefer_nv12(codec: Codec, w: usize, h: usize, model: &[u8]) -> bool {
+    codec == Codec::H265
+        && (w, h) == (1920, 1080)
+        && model.split(|&c| c == 0).next().map_or(false, |name| {
+            name == b"NVIDIA Jetson Nano" || name.starts_with(b"NVIDIA Jetson Nano ")
+        })
+}
+
+// libyuv produces limited-range BT.601. On Orin, implicit caps kept those
+// I420 samples but signalled BT.709 in the H.265 stream.
+fn prefer_bt601(codec: Codec, w: usize, h: usize, compatible: &[u8]) -> bool {
+    codec == Codec::H265
+        && (w, h) == (1920, 1080)
+        && compatible.split(|&c| c == 0).any(|s| s == b"nvidia,tegra234")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nv12_is_limited_to_the_validated_nano_path() {
+        let nano = b"NVIDIA Jetson Nano Developer Kit\0";
+        assert!(prefer_nv12(Codec::H265, 1920, 1080, nano));
+        assert!(!prefer_nv12(Codec::H265, 1280, 720, nano));
+        assert!(!prefer_nv12(Codec::H264, 1920, 1080, nano));
+        assert!(!prefer_nv12(Codec::Vp8, 1920, 1080, nano));
+        for model in [
+            "",
+            "NVIDIA Jetson Orin Nano",
+            "NVIDIA Jetson Orin NX",
+            "NVIDIA Jetson NanoX",
+        ] {
+            assert!(!prefer_nv12(Codec::H265, 1920, 1080, model.as_bytes()));
+        }
+    }
+
+    #[test]
+    fn bt601_is_limited_to_orin_1080p_hevc() {
+        let orin = b"nvidia,p3767-0001\0nvidia,tegra234\0";
+        assert!(prefer_bt601(Codec::H265, 1920, 1080, orin));
+        assert!(!prefer_bt601(Codec::H264, 1920, 1080, orin));
+        assert!(!prefer_bt601(Codec::H265, 1280, 720, orin));
+        assert!(!prefer_bt601(Codec::H265, 1920, 1080, b"nvidia,tegra210\0"));
+    }
+}
+
 impl Codec {
     fn name(self) -> &'static str {
         match self {
@@ -331,6 +380,57 @@ impl Drop for Pipeline {
 
 impl Pipeline {
     fn new(codec: Codec, w: usize, h: usize, kbps: u32, keyint: Option<usize>) -> ResultType<Self> {
+        Self::with_nvmm(codec, w, h, kbps, keyint, "I420", "")
+    }
+
+    fn initial(
+        codec: Codec,
+        w: usize,
+        h: usize,
+        kbps: u32,
+        keyint: Option<usize>,
+    ) -> ResultType<Self> {
+        if codec == Codec::H265 && (w, h) == (1920, 1080) {
+            let model = std::fs::read("/proc/device-tree/model").unwrap_or_else(|e| {
+                log::debug!("Jetson model unavailable, keeping I420: {}", e);
+                Vec::new()
+            });
+            if prefer_nv12(codec, w, h, &model) {
+                match Self::with_nvmm(codec, w, h, kbps, keyint, "NV12", "") {
+                    Ok(pipe) => {
+                        log::info!("Jetson H265: using NV12 in NVMM");
+                        return Ok(pipe);
+                    }
+                    Err(e) => log::warn!("Jetson NV12 init failed, retrying I420: {}", e),
+                }
+            } else {
+                let compatible = std::fs::read("/proc/device-tree/compatible").unwrap_or_else(|e| {
+                    log::debug!("Jetson SoC unavailable, keeping default colorimetry: {}", e);
+                    Vec::new()
+                });
+                if prefer_bt601(codec, w, h, &compatible) {
+                    match Self::with_nvmm(codec, w, h, kbps, keyint, "I420", ",colorimetry=bt601") {
+                        Ok(pipe) => {
+                            log::info!("Jetson H265: using BT.601 I420 in NVMM");
+                            return Ok(pipe);
+                        }
+                        Err(e) => log::warn!("Jetson BT.601 init failed, retrying defaults: {}", e),
+                    }
+                }
+            }
+        }
+        Self::new(codec, w, h, kbps, keyint)
+    }
+
+    fn with_nvmm(
+        codec: Codec,
+        w: usize,
+        h: usize,
+        kbps: u32,
+        keyint: Option<usize>,
+        format: &str,
+        color: &str,
+    ) -> ResultType<Self> {
         if !size_supported(w, h) {
             return Err(anyhow!("unsupported Jetson I420 geometry {}x{}", w, h));
         }
@@ -368,8 +468,8 @@ impl Pipeline {
             (None, None) => element,
         };
         let description = format!(
-            "appsrc name=input is-live=true format=time ! video/x-raw,format=I420,width={},height={},framerate=30/1 ! nvvidconv ! video/x-raw(memory:NVMM),format=I420 ! {} ! appsink name=output sync=false async=false max-buffers=1",
-            w, h, element
+            "appsrc name=input is-live=true format=time ! video/x-raw,format=I420,width={},height={},framerate=30/1{} ! nvvidconv ! video/x-raw(memory:NVMM),format={}{} ! {} ! appsink name=output sync=false async=false max-buffers=1",
+            w, h, color, format, color, element
         );
         let pipe = gst::parse_launch(&description)?
             .downcast::<gst::Pipeline>()
@@ -537,6 +637,8 @@ impl JetsonEncoder {
         }
         self.restarts.push(now);
         log::warn!("{} failed, restarting it: {}", self.codec.name(), why);
+        // A runtime failure (including first-frame negotiation) retries the
+        // same frame on the original I420 path for the rest of this encoder.
         self.pipeline = Pipeline::new(self.codec, self.width, self.height, self.kbps, self.keyint)?;
         Ok(())
     }
@@ -580,7 +682,7 @@ impl EncoderApi for JetsonEncoder {
         let kbps = codec.kbps(width, height, quality);
         Ok(Self {
             codec,
-            pipeline: Pipeline::new(codec, width, height, kbps, keyint)?,
+            pipeline: Pipeline::initial(codec, width, height, kbps, keyint)?,
             width,
             height,
             kbps,

@@ -268,6 +268,19 @@ mod tests {
         assert!(!prefer_bt601(Codec::H265, 1280, 720, orin));
         assert!(!prefer_bt601(Codec::H265, 1920, 1080, b"nvidia,tegra210\0"));
     }
+
+    #[test]
+    fn retained_frames_cannot_block_or_corrupt_the_next_input() {
+        gst::init().unwrap();
+        let pool = Pipeline::input_pool(16).unwrap();
+        let one = Pipeline::input_buffer(Some(&pool), &[1; 16]).unwrap();
+        let two = Pipeline::input_buffer(Some(&pool), &[2; 16]).unwrap();
+        let three = Pipeline::input_buffer(Some(&pool), &[3; 16]).unwrap();
+        pool.set_active(false).unwrap();
+        for (buf, n) in [(one, 1), (two, 2), (three, 3)] {
+            assert_eq!(buf.map_readable().unwrap().as_slice(), &[n; 16]);
+        }
+    }
 }
 
 impl Codec {
@@ -364,6 +377,7 @@ const RESTART_WINDOW: Duration = Duration::from_secs(60);
 struct Pipeline {
     pipe: gst::Pipeline,
     input: AppSrc,
+    pool: Option<gst::BufferPool>,
     output: AppSink,
     encoder: gst::Element,
     frame_len: usize,
@@ -375,6 +389,11 @@ struct Pipeline {
 impl Drop for Pipeline {
     fn drop(&mut self) {
         let _ = self.pipe.set_state(gst::State::Null);
+        if let Some(pool) = &self.pool {
+            if let Err(e) = pool.set_active(false) {
+                log::warn!("Jetson input pool shutdown failed: {}", e);
+            }
+        }
     }
 }
 
@@ -488,18 +507,60 @@ impl Pipeline {
         #[cfg(feature = "jetson-fault-test")]
         let fault_delay = pipe.get_by_name("faultdelay");
         let (y_stride, uv_stride) = i420_strides(w);
+        let frame_len = (y_stride + uv_stride) * h;
+        let pool = if format == "NV12" || !color.is_empty() {
+            match Self::input_pool(frame_len) {
+                Ok(pool) => Some(pool),
+                Err(e) => {
+                    log::warn!("Jetson input pool unavailable, using owned frames: {}", e);
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let this = Self {
             pipe,
             input,
+            pool,
             output,
             encoder,
-            frame_len: (y_stride + uv_stride) * h,
+            frame_len,
             warmed_up: false,
             #[cfg(feature = "jetson-fault-test")]
             fault_delay,
         };
         this.pipe.set_state(gst::State::Playing)?;
         Ok(this)
+    }
+
+    fn input_pool(frame_len: usize) -> ResultType<gst::BufferPool> {
+        use std::convert::TryFrom;
+        let pool = gst::BufferPool::new();
+        let mut config = pool.get_config();
+        config.set_params(None, u32::try_from(frame_len)?, 0, 2);
+        pool.set_config(config)?;
+        pool.set_active(true)?;
+        Ok(pool)
+    }
+
+    fn input_buffer(pool: Option<&gst::BufferPool>, pixels: &[u8]) -> ResultType<gst::Buffer> {
+        if let Some(pool) = pool {
+            // Plugins may retain an input after producing the output. Never
+            // wait for it or reuse its memory until the last reference drops.
+            let params = gst::BufferPoolAcquireParams::with_flags(gst::BufferPoolAcquireFlags::DONTWAIT);
+            match pool.acquire_buffer(Some(&params)) {
+                Ok(mut buf) if buf.get_size() == pixels.len() => {
+                    buf.make_mut().copy_from_slice(0, pixels)
+                        .map_err(|n| anyhow!("short I420 copy: {} of {}", n, pixels.len()))?;
+                    return Ok(buf);
+                }
+                Ok(_) => return Err(anyhow!("unexpected I420 buffer size")),
+                Err(gst::FlowError::Eos) => log::trace!("Jetson input pool busy"),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(gst::Buffer::from_mut_slice(pixels.to_vec()))
     }
 
     // One frame in, one encoded access unit out.
@@ -509,10 +570,9 @@ impl Pipeline {
         }
         let pixels = yuv
             .get(..self.frame_len)
-            .ok_or_else(|| anyhow!("short I420 frame"))?
-            .to_vec();
+            .ok_or_else(|| anyhow!("short I420 frame"))?;
         let pts = gst::ClockTime::from_mseconds(ms as u64);
-        let mut raw = gst::Buffer::from_mut_slice(pixels);
+        let mut raw = Self::input_buffer(self.pool.as_ref(), pixels)?;
         raw.make_mut().set_pts(pts);
         self.input.push_buffer(raw)?;
         let sample = self

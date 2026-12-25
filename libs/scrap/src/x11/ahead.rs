@@ -245,7 +245,7 @@ impl State {
     // With sparse changes, the time between takes can span many calls to frame().
     // Bound the delay from the first report, including at low requested frame rates.
     fn after_duplicates(&self, now: Instant, last_end: Instant) -> Instant {
-        if self.duplicates < DUPLICATE_LIMIT {
+        if self.waiting || self.duplicates < DUPLICATE_LIMIT {
             return now;
         }
         let (Some(first), Some(deadline)) = (self.dirty_since, self.deadline) else {
@@ -959,6 +959,9 @@ mod tests {
         };
         let due = first + ms(6);
         assert_eq!(state.after_duplicates(first, first), due);
+        state.waiting = true;
+        assert_eq!(state.after_duplicates(first, first), first);
+        state.waiting = false;
         assert_eq!(state.after_duplicates(first + ms(3), first), due);
         state.deadline = Some(first + ms(100));
         assert_eq!(state.after_duplicates(first, first), first + MIN_GAP);

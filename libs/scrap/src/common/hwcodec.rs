@@ -21,7 +21,7 @@ use hwcodec::{
     ffmpeg_ram::{
         decode::{DecodeContext, DecodeFrame, Decoder},
         encode::{EncodeContext, EncodeFrame, Encoder},
-        ffmpeg_linesize_offset_length, CodecInfo,
+        CodecInfo,
     },
 };
 
@@ -379,12 +379,39 @@ pub struct HwRamDecoderImage<'a> {
     frame: &'a DecodeFrame,
 }
 
+// libyuv rounds chroma rows up, but hwcodec may provide only half a row
+// for the last row of an odd-height NV12 frame.
+fn nv12_chroma_layout(frame: &DecodeFrame) -> Option<(i32, usize)> {
+    let (w, h) = (frame.width, frame.height);
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    w.checked_mul(h)?.checked_mul(4)?;
+    let cols = (w + 1) / 2;
+    let rows = (h + 1) / 2;
+    let y_stride = *frame.linesize.first()?;
+    let uv_stride = *frame.linesize.get(1)?;
+    if y_stride < w
+        || uv_stride < 2 * cols
+        || frame.data.first()?.len() < y_stride.checked_mul(h)? as usize
+        || frame.data.get(1)?.len() < uv_stride.checked_mul(rows)? as usize
+    {
+        return None;
+    }
+    Some((cols, (cols * rows) as usize))
+}
+
 impl HwRamDecoderImage<'_> {
     // rgb [in/out] fmt and stride must be set in ImageRgb
     pub fn to_fmt(&self, rgb: &mut ImageRgb, i420: &mut Vec<u8>) -> ResultType<()> {
         let frame = self.frame;
         let width = frame.width;
         let height = frame.height;
+        let chroma = if cfg!(windows) && frame.pixfmt == AVPixelFormat::AV_PIX_FMT_NV12 {
+            Some(nv12_chroma_layout(frame).context("invalid NV12 frame")?)
+        } else {
+            None
+        };
         rgb.w = width as _;
         rgb.h = height as _;
         let dst_align = rgb.align();
@@ -393,30 +420,21 @@ impl HwRamDecoderImage<'_> {
         match frame.pixfmt {
             AVPixelFormat::AV_PIX_FMT_NV12 => {
                 // I420ToARGB is much faster than NV12ToARGB in tests on Windows
-                if cfg!(windows) {
-                    let Ok((linesize_i420, offset_i420, len_i420)) = ffmpeg_linesize_offset_length(
-                        AVPixelFormat::AV_PIX_FMT_YUV420P,
-                        width as _,
-                        height as _,
-                        HW_STRIDE_ALIGN,
-                    ) else {
-                        bail!("failed to get i420 linesize, offset, length");
-                    };
-                    i420.resize(len_i420 as _, 0);
-                    let i420_offset_y = unsafe { i420.as_ptr().add(0) as _ };
-                    let i420_offset_u = unsafe { i420.as_ptr().add(offset_i420[0] as _) as _ };
-                    let i420_offset_v = unsafe { i420.as_ptr().add(offset_i420[1] as _) as _ };
+                if let Some((stride, plane_len)) = chroma {
+                    // A null Y destination skips the copy. Both formats share the original Y plane.
+                    i420.resize(2 * plane_len, 0);
+                    let (u, v) = i420.split_at_mut(plane_len);
                     call_yuv!(NV12ToI420(
                         frame.data[0].as_ptr(),
                         frame.linesize[0],
                         frame.data[1].as_ptr(),
                         frame.linesize[1],
-                        i420_offset_y,
-                        linesize_i420[0],
-                        i420_offset_u,
-                        linesize_i420[1],
-                        i420_offset_v,
-                        linesize_i420[2],
+                        std::ptr::null_mut(),
+                        0,
+                        u.as_mut_ptr(),
+                        stride,
+                        v.as_mut_ptr(),
+                        stride,
                         width,
                         height,
                     ));
@@ -426,12 +444,12 @@ impl HwRamDecoderImage<'_> {
                         _ => bail!("unsupported format: {:?} -> {:?}", frame.pixfmt, rgb.fmt()),
                     };
                     call_yuv!(f(
-                        i420_offset_y,
-                        linesize_i420[0],
-                        i420_offset_u,
-                        linesize_i420[1],
-                        i420_offset_v,
-                        linesize_i420[2],
+                        frame.data[0].as_ptr(),
+                        frame.linesize[0],
+                        u.as_ptr(),
+                        stride,
+                        v.as_ptr(),
+                        stride,
                         rgb.raw.as_mut_ptr(),
                         bytes_per_row as _,
                         width,

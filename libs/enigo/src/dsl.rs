@@ -25,8 +25,8 @@ pub enum ParseError {
     ///         ^
     UnmatchedClose,
 }
-impl Error for ParseError {
-    fn description(&self) -> &str {
+impl ParseError {
+    fn message(&self) -> &'static str {
         match *self {
             ParseError::UnknownTag(_) => "Unknown tag",
             ParseError::UnexpectedOpen => "Unescaped open bracket ({) found inside tag name",
@@ -35,9 +35,14 @@ impl Error for ParseError {
         }
     }
 }
+impl Error for ParseError {
+    fn description(&self) -> &str {
+        self.message()
+    }
+}
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.to_string())
+        f.write_str(self.message())
     }
 }
 
@@ -145,4 +150,13 @@ fn tokenize(input: &str) -> Result<Vec<Token>, ParseError> {
     flush(&mut tokens, buffer, unicode);
 
     Ok(tokens)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn displays_parse_error() {
+        let err = super::tokenize("{+UNKNOWN}").unwrap_err();
+        assert_eq!(err.to_string(), "Unknown tag");
+    }
 }

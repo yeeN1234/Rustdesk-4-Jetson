@@ -263,13 +263,27 @@ async fn legacy_migration_at_capacity_preserves_expiry(hwid: &[u8], info: &Devic
         .find(|device| device["id"] == info.id)
         .unwrap();
     let expiry = device["expires_at"].clone();
-    for _ in 1..super::super::MAX_RECORDS {
-        begin_enrollment()
-            .await
-            .finish(DeviceInfo::default())
-            .await
-            .unwrap();
-    }
+    // A clock correction between separate enrollments can invalidate the earlier
+    // fixtures as future-dated. Fill the V2 store at one instant before migration.
+    let scope = config::snapshot().unwrap().scope;
+    authority::authorize(&scope, |grants, days| {
+        let ticket = grants.begin(&scope)?;
+        let time = hbb_common::get_time();
+        let filler = DeviceInfo {
+            time,
+            expires_at: Some(super::super::policy::expires_at(time, days)),
+            ..Default::default()
+        };
+        for _ in 1..super::super::MAX_RECORDS {
+            grants.enroll_digest(&ticket, sha256::hash(&random_token()?).0, filler.clone())?;
+        }
+        Ok(((), true))
+    })
+    .unwrap();
+    assert_eq!(
+        configuration::devices().await.len(),
+        super::super::MAX_RECORDS + 1
+    );
     let (attempt, valid, _) = host::begin(legacy_proof(hwid, info, true))
         .await
         .unwrap()

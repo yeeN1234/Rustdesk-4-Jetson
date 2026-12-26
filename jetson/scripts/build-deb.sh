@@ -1,16 +1,9 @@
 #!/bin/bash
-# 由官方 RustDesk arm64 安裝包加上為 Jetson 編譯的 librustdesk.so，做出 Jetson 用的 .deb（在 Jetson Nano L4T R32.7 與 Jetson Orin NX L4T R36.4 驗證過）。
-#
-# 用法：build-deb.sh <官方.deb> <liblibrustdesk.so> <版本> [輸出目錄]
-# 例：  build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.3.0 out
-#
-# 只換掉 usr/share/rustdesk/lib/librustdesk.so、改寫 control、讓服務異常結束時自動重開，其餘檔案沿用官方安裝包；
-# 安裝腳本也沿用，只改 prerm、preinst、postinst 共四行，收掉升級時多餘的訊息。
-# 不會放入任何設定檔或伺服器金鑰。需要 dpkg-deb 1.19 以上（Ubuntu 18.04 即可）。
+# 需要 dpkg-deb 1.19 以上（Ubuntu 18.04 即可）。
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
-    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+    echo "用法：build-deb.sh <官方.deb> <liblibrustdesk.so> <版本> [輸出目錄]" >&2
     exit 2
 fi
 official=$1
@@ -18,15 +11,32 @@ lib=$2
 version=$3
 out=${4:-.}
 
-case $version in
-    [0-9]*.[0-9]*.[0-9]*-jetson.[0-9]*.[0-9]*.[0-9]*) ;;
-    *) echo "版本格式應為 <官方版本>-jetson.<大>.<中>.<小>，例如 1.5.5-jetson.0.3.0" >&2; exit 2 ;;
-esac
+if [[ ! $version =~ ^[0-9]+(\.[0-9]+){2}-jetson\.[0-9]+(\.[0-9]+){2,3}$ ]]; then
+    echo "版本格式應為 <官方版本>-jetson.<大>.<中>.<小>[.<測試版次>]" >&2
+    exit 2
+fi
 upstream=${version%%-jetson.*}
 
-file "$lib" | grep -q 'ELF 64-bit LSB shared object, ARM aarch64' || { echo "$lib 不是 aarch64 共享函式庫" >&2; exit 1; }
+if [[ $(dpkg-deb -f "$official" Package) != rustdesk || $(dpkg-deb -f "$official" Architecture) != arm64 ]]; then
+    echo "需要官方 RustDesk arm64 安裝包" >&2
+    exit 1
+fi
+if [[ $(dpkg-deb -f "$official" Version) != "$upstream" ]]; then
+    echo "官方安裝包不是 $upstream 版" >&2
+    exit 1
+fi
+file -b -- "$lib" | grep -q 'ELF 64-bit LSB shared object, ARM aarch64' || { echo "$lib 不是 aarch64 共享函式庫" >&2; exit 1; }
+# src/platform/linux.rs 的安裝流程本來就含有 /root/ 這個目的地。
+if [[ -n ${HOME:-} && $HOME != / && $HOME != /root ]] && grep -aFq -- "${HOME%/}/" "$lib"; then
+    echo "函式庫含有建置者家目錄路徑，請先依 jetson/BUILD.md 重映射" >&2
+    exit 1
+fi
 if objdump -T "$lib" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 | grep -qv -E '^GLIBC_2\.(1[0-9]|2[0-7])$'; then
     echo "$lib 需要比 2.27 新的 GLIBC，Ubuntu 18.04 無法載入" >&2
+    exit 1
+fi
+if grep -aq drmtap "$lib"; then
+    echo "$lib 會載入 libdrmtap，但安裝包已拿掉它；請用不含 drm 功能的版本" >&2
     exit 1
 fi
 
@@ -36,7 +46,6 @@ root=$work/root
 
 dpkg-deb -x "$official" "$root"
 dpkg-deb -e "$official" "$root/DEBIAN"
-grep -q "^Version: $upstream\$" "$root/DEBIAN/control" || { echo "官方安裝包不是 $upstream 版" >&2; exit 1; }
 
 # 官方 prerm 會刪兩個位置的服務檔，但 postinst 只裝到 /usr/lib/systemd/system；
 # 另一個位置沒有檔案時 rm 會印「cannot remove」，改用 rm -f。
@@ -85,10 +94,6 @@ install -m 0644 "$lib" "$root/usr/share/rustdesk/lib/librustdesk.so"
 if [ -e "$root/usr/lib/rustdesk" ]; then
     rm -f "$root"/usr/lib/rustdesk/libdrmtap.so*
     rmdir "$root/usr/lib/rustdesk" "$root/usr/lib" 2>/dev/null || true
-fi
-if grep -aq drmtap "$lib"; then
-    echo "$lib 會載入 libdrmtap，但安裝包已拿掉它；請用不含 drm 功能的版本" >&2
-    exit 1
 fi
 
 doc=$root/usr/share/doc/rustdesk

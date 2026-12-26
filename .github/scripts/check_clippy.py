@@ -1,4 +1,4 @@
-"""Filter cargo clippy --message-format=json to diagnostics on new Rust lines."""
+"""Check new Rust lines using the syntax tree or cargo clippy --message-format=json."""
 import json
 import re
 import subprocess
@@ -75,4 +75,15 @@ def check(lines, added):
 
 
 if __name__ == "__main__":
-    check(sys.stdin, added_lines(sys.argv[1]))
+    added = added_lines(sys.argv[1])
+    if sys.argv[2:] == ["--syntax"]:
+        rows = "".join(f"{path}\t{' '.join(map(str, lines))}\n"
+                       for path, lines in added.items() if lines)
+        if rows:
+            result = subprocess.run([
+                "cargo", "run", "--quiet", "--locked", "--target-dir", "target/rust-rules",
+                "--manifest-path", ".github/scripts/rust_rules/Cargo.toml",
+            ], input=rows.encode("utf-8"))
+            sys.exit(result.returncode)
+    else:
+        check(sys.stdin, added)

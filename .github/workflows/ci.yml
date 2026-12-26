@@ -182,6 +182,11 @@ jobs:
         cargo -V
         rustc -V
 
+    - name: Check imports and async calls on new Rust lines
+      run: |
+        cargo test --locked --target-dir target/rust-rules --manifest-path .github/scripts/rust_rules/Cargo.toml
+        python3 .github/scripts/check_clippy.py HEAD^ --syntax
+
     - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
       with:
         # PRs restore master's entry; letting each PR save its own ~2 GB evicts the other caches.

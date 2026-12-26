@@ -3,7 +3,7 @@
 - Keep client-only code in `libs/base`. The server shares the `libs/hbb_common` submodule. Review the full commit range before changing its pin.
 - Keep fixes local to the affected path. Preserve behavior when a feature is off or unsupported. Before finishing, remove unrelated edits and report which existing paths changed and why. Test observable behavior against the failing case.
 - Ask before adding state or changing a lifecycle to handle an unreported edge case. Document a clean failure as a known limit. Prioritize crashes, data loss, security and user reports.
-- Reuse the existing Tokio runtime. Move blocking work off the executor. Never hide a new runtime or call `block_on` from async code.
+- Reuse the existing Tokio runtime. Keep blocking work off the executor, including inside helpers.
 - Release builds normally write `debug` and above to disk. Use `trace!` for routine per-frame, per-packet or peer-driven events and `hbb_common::throttled_log!` for recurring faults.
 
 ## Platform boundaries

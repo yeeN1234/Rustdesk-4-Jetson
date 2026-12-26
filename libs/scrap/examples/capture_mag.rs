@@ -89,18 +89,23 @@ fn record(i: usize) {
         };
         println!("Capture data len: {}, Saving...", frame.data().len());
 
-        let mut raw = Vec::new();
-        unsafe {
+        let stride = frame.stride()[0];
+        assert_eq!(frame.pixfmt(), scrap::Pixfmt::BGRA);
+        assert!(w > 0 && w <= stride / 4 && stride <= i32::MAX as usize);
+        assert!(h > 0 && h <= frame.data().len() / stride && h <= i32::MAX as usize);
+        let mut raw = vec![0; w * h * 3];
+        let status = unsafe {
             scrap::ARGBToRAW(
                 frame.data().as_ptr(),
-                frame.stride()[0] as _,
-                (&mut raw).as_mut_ptr(),
+                stride as _,
+                raw.as_mut_ptr(),
                 (w * 3) as _,
                 w as _,
                 h as _,
             )
         };
 
+        assert_eq!(status, 0, "ARGBToRAW failed");
         let mut bitflipped = Vec::with_capacity(w * h * 4);
         let stride = raw.len() / h;
 

@@ -86,6 +86,16 @@ class Android(unittest.TestCase):
 
 
 class Interfaces(unittest.TestCase):
+    def test_jetson_switches(self):
+        switch = r"RUSTDESK_(?:JETSON|X11|MOUSE)_[A-Z0-9_]+"
+        runtime = set()
+        for path in files("src/*.rs", "libs/*.rs"):
+            runtime.update(re.findall(rf'"({switch})"', read(path)))
+        runtime.discard("RUSTDESK_JETSON_FAULT")  # Only compiled for fault-injection tests.
+        self.assertTrue(runtime)
+        for path in ("README.md", "README.zh-TW.md", "jetson/scripts/build-deb.sh"):
+            self.assertEqual(set(re.findall(rf"({switch})=0\b", read(path))), runtime, path)
+
     def test_web_bridge(self):
         dart = read("flutter/lib/web/bridge.dart").split("class RustdeskImpl {", 1)[1]
         methods = {

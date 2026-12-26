@@ -3,10 +3,7 @@
 Copy files and text through network.
 Main low-level logic from [FreeRDP](https://github.com/FreeRDP/FreeRDP).
 
-To enjoy file copy and paste feature on Linux/OSX,
-please build with `unix-file-copy-paste` feature.
-
-TODO: Move this lib to a separate project.
+Build with `unix-file-copy-paste` to transfer files on Linux and macOS.
 
 ## How it works
 
@@ -29,7 +26,8 @@ and could be concluded as:
    clipboard files. Convert those reading requests to RPCs
 
    - on Windows, all file reading will go through the stream file API
-   - on Linux/OSX, FUSE is used for converting reading requests to RPCs
+   - on macOS, a [pasteboard placeholder and FSEvents](src/platform/unix/macos/README.md) initiate the transfer
+   - on Linux, FUSE converts read requests to RPCs
      - in case of local clipboard been transferred back
        and leading to a dead loop,
        all file copy event pointing at the FUSE directory will be ignored
@@ -91,7 +89,7 @@ set to handle a variety of events.
 
 Detailed implementation is shown in pictures above.
 
-### Linux/OSX
+### Linux
 
 The Cliprdr Server implementation has mainly 3 parts:
 
@@ -130,32 +128,14 @@ Request/Response RPCs.
 When received file list from remote,
 the FUSE server will figure out the file system tree and rearrange its content.
 
-#### Groceries
+#### File descriptors
 
-- The protocol was originally implemented for windows,
-  so paths in PDU will all be converted to DOS formats in UTF-16 LE encoding,
-  and datetimes will be converted to LDAP timestamp instead of
-  unix timestamp
+See the [encoder](src/platform/unix/local_file.rs) and
+[decoder](src/platform/unix/filetype.rs) for path and timestamp conversion.
+Their tests run with `cargo test -p clipboard --features unix-file-copy-paste`.
 
-  ```text
-  UNIX
-  /usr/bin/rustdesk
-  ->
-  DOS
-  \usr\bin\rustdesk
-  ```
+#### Mount cleanup
 
-- To better fit for preserving permissions on unix-like platforms,
-  a reserved area of FileDescriptor PDU
-
-- you may notice
-  the mountpoint is still occupied after the application quits.
-  That's because the FUSE server was not mounted with `AUTO_UNMOUNT`.
-  - It's hard to implement graceful shutdown for a multi-processed program
-  - `AUTO_UNMOUNT` was not enabled by default and requires enable
-    `user_allow_other` in configure. Letting users edit such global
-    configuration to use this feature might not be a good idea.
-  - use [`umount()`](https://man7.org/linux/man-pages/man2/umount.2.html)
-    syscall to unmount will also require that option.
-  - we currently directly call [`umount`](https://man7.org/linux/man-pages/man8/umount.8.html)
-    program to unmount dangling FUSE server. It worked perfectly for now.
+The mount can survive a process exit. Automatic unmounting would require
+a system-wide FUSE configuration change. The [cleanup code](src/platform/unix/fuse/mod.rs)
+handles stale mounts instead.

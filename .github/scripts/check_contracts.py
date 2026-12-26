@@ -187,6 +187,11 @@ class Translations(unittest.TestCase):
         if added:
             self.assertEqual(set(list(master)[-len(added):]), added, "append new keys at the end")
         old_en = before(english, en)
+        # Existing English-only documentation links are used as fallbacks.
+        self.assertFalse(
+            (en.keys() - master.keys()) - (old_en.keys() - previous.keys()),
+            "add new English keys to template.rs and all locales",
+        )
         if translations_only:
             for path in (template, english, directory / "it.rs"):
                 self.assertNotIn(path.as_posix(), changed, f"{path} is maintained separately")

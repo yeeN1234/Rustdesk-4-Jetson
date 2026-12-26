@@ -1,150 +1,90 @@
 extern crate repng;
 extern crate scrap;
 
-use std::fs::File;
-use std::io::ErrorKind::WouldBlock;
-use std::thread;
-use std::time::Duration;
-
 use scrap::{Capturer, Display, Frame, TraitCapturer, TraitPixelBuffer};
+use std::{
+    fs::File,
+    io::{self, ErrorKind},
+    thread,
+    time::Duration,
+};
 
-fn main() {
-    let n = Display::all().unwrap().len();
-    for i in 0..n {
-        record(i);
+fn main() -> io::Result<()> {
+    for (i, display) in Display::all()?.into_iter().enumerate() {
+        record(i, display)?;
     }
+    Ok(())
 }
 
-fn get_display(i: usize) -> Display {
-    Display::all().unwrap().remove(i)
-}
-
-fn record(i: usize) {
-    let one_second = Duration::new(1, 0);
-    let one_frame = one_second / 60;
-
-    for d in Display::all().unwrap() {
-        println!("{:?} {} {}", d.origin(), d.width(), d.height());
-    }
-
-    let display = get_display(i);
-    let mut capturer = Capturer::new(display).expect("Couldn't begin capture.");
+fn record(i: usize, display: Display) -> io::Result<()> {
+    println!(
+        "{:?} {} {}",
+        display.origin(),
+        display.width(),
+        display.height()
+    );
+    let mut capturer = Capturer::new(display)?;
     let (w, h) = (capturer.width(), capturer.height());
 
-    loop {
-        // Wait until there's a frame.
-
-        let frame = match capturer.frame(Duration::from_millis(0)) {
-            Ok(frame) => frame,
-            Err(error) => {
-                if error.kind() == WouldBlock {
-                    // Keep spinning.
-                    thread::sleep(one_frame);
-                    continue;
-                } else {
-                    panic!("Error: {}", error);
-                }
+    // Both conversions must see the same frame, even on a changing desktop.
+    let frame = loop {
+        match capturer.frame(Duration::ZERO) {
+            Ok(Frame::PixelBuffer(frame)) => break frame,
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_secs(1) / 60)
             }
-        };
-        let Frame::PixelBuffer(frame) = frame else {
-            return;
-        };
-        if frame.pixfmt() != scrap::Pixfmt::BGRA {
-            eprintln!("This example requires BGRA, got {:?}", frame.pixfmt());
-            return;
+            Err(e) => return Err(e),
         }
-        let buffer = frame.data();
-        println!("Captured data len: {}, Saving...", buffer.len());
-
-        // Flip the BGRA image into a RGBA image.
-
-        let mut bitflipped = Vec::with_capacity(w * h * 4);
-        let stride = frame.stride()[0];
-
-        for y in 0..h {
-            for x in 0..w {
-                let i = stride * y + 4 * x;
-                bitflipped.extend_from_slice(&[buffer[i + 2], buffer[i + 1], buffer[i], 255]);
-            }
-        }
-
-        // Save the image.
-
-        let name = format!("screenshot{}_1.png", i);
-        repng::encode(
-            File::create(name.clone()).unwrap(),
-            w as u32,
-            h as u32,
-            &bitflipped,
-        )
-        .unwrap();
-
-        println!("Image saved to `{}`.", name);
-        break;
+    };
+    if frame.pixfmt() != scrap::Pixfmt::BGRA {
+        eprintln!("This example requires BGRA, got {:?}", frame.pixfmt());
+        return Ok(());
+    }
+    let buffer = frame.data();
+    let stride = *frame.stride().first().ok_or(ErrorKind::InvalidData)?;
+    if w == 0
+        || h == 0
+        || w > stride / 4
+        || stride > i32::MAX as usize
+        || h > buffer.len() / stride
+        || h > i32::MAX as usize
+    {
+        return Err(ErrorKind::InvalidData.into());
     }
 
-    drop(capturer);
-    let display = get_display(i);
-    let mut capturer = Capturer::new(display).expect("Couldn't begin capture.");
-    let (w, h) = (capturer.width(), capturer.height());
-
-    loop {
-        // Wait until there's a frame.
-
-        let frame = match capturer.frame(Duration::from_millis(0)) {
-            Ok(frame) => frame,
-            Err(error) => {
-                if error.kind() == WouldBlock {
-                    // Keep spinning.
-                    thread::sleep(one_frame);
-                    continue;
-                } else {
-                    panic!("Error: {}", error);
-                }
-            }
-        };
-        let Frame::PixelBuffer(frame) = frame else {
-            return;
-        };
-        let buffer = frame.data();
-        println!("Captured data len: {}, Saving...", buffer.len());
-
-        let stride = frame.stride()[0];
-        assert_eq!(frame.pixfmt(), scrap::Pixfmt::BGRA);
-        assert!(w > 0 && w <= stride / 4 && stride <= i32::MAX as usize);
-        assert!(h > 0 && h <= buffer.len() / stride && h <= i32::MAX as usize);
-        let mut raw = vec![0; w * h * 3];
-        let status = unsafe {
-            scrap::ARGBToRAW(
-                buffer.as_ptr(),
-                stride as _,
-                raw.as_mut_ptr(),
-                (w * 3) as _,
-                w as _,
-                h as _,
-            )
-        };
-
-        assert_eq!(status, 0, "ARGBToRAW failed");
-        let mut bitflipped = Vec::with_capacity(w * h * 4);
-        let stride = raw.len() / h;
-
-        for y in 0..h {
-            for x in 0..w {
-                let i = stride * y + 3 * x;
-                bitflipped.extend_from_slice(&[raw[i], raw[i + 1], raw[i + 2], 255]);
-            }
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let offset = stride * y + 4 * x;
+            rgba.extend_from_slice(&[buffer[offset + 2], buffer[offset + 1], buffer[offset], 255]);
         }
-        let name = format!("screenshot{}_2.png", i);
-        repng::encode(
-            File::create(name.clone()).unwrap(),
-            w as u32,
-            h as u32,
-            &bitflipped,
-        )
-        .unwrap();
-
-        println!("Image saved to `{}`.", name);
-        break;
     }
+    let name = format!("screenshot{}_1.png", i);
+    repng::encode(File::create(&name)?, w as u32, h as u32, &rgba)?;
+    println!("Image saved to `{}`.", name);
+
+    let mut raw = vec![0; w * h * 3];
+    let status = unsafe {
+        scrap::ARGBToRAW(
+            buffer.as_ptr(),
+            stride as _,
+            raw.as_mut_ptr(),
+            (w * 3) as _,
+            w as _,
+            h as _,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::other("ARGBToRAW failed"));
+    }
+    rgba.clear();
+    for pixel in raw.chunks(3) {
+        rgba.extend_from_slice(pixel);
+        rgba.push(255);
+    }
+    let name = format!("screenshot{}_2.png", i);
+    repng::encode(File::create(&name)?, w as u32, h as u32, &rgba)?;
+    println!("Image saved to `{}`.", name);
+    Ok(())
 }

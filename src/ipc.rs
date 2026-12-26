@@ -2375,7 +2375,10 @@ pub async fn hwcodec_process() {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let readback_timeout_ms = None;
     let s = scrap::hwcodec::check_available_hwcodec();
-    for _ in 0..5 {
+    for attempt in 0..5 {
+        if attempt > 0 {
+            hbb_common::sleep(1.0).await;
+        }
         match crate::ipc::connect(IPC_TIMEOUT_MS, "").await {
             Ok(mut conn) => {
                 match conn
@@ -2395,7 +2398,6 @@ pub async fn hwcodec_process() {
                 log::error!("connect failed: {e:?}");
             }
         }
-        std::thread::sleep(std::time::Duration::from_secs(1));
     }
 }
 

@@ -75,6 +75,8 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use crate::virtual_display_manager;
 pub type Sender = mpsc::UnboundedSender<(Instant, Arc<Message>)>;
 
+#[cfg(windows)]
+mod ios_zhuyin;
 #[cfg(target_os = "linux")]
 mod linux_terminal;
 mod trusted_devices;
@@ -413,6 +415,8 @@ pub struct Connection<'a> {
     awaiting_2fa: bool,
     trusted_device: Option<crate::trusted_devices::host::Attempt>,
     keyboard: bool,
+    #[cfg(windows)]
+    ios_zhuyin: Option<ios_zhuyin::Filter>,
     clipboard: bool,
     audio: bool,
     file: bool,
@@ -656,6 +660,8 @@ impl Connection<'_> {
             authorized: false,
             unauthorized_id: Some(unauthorized),
             keyboard: Self::permission(keys::OPTION_ENABLE_KEYBOARD, &control_permissions),
+            #[cfg(windows)]
+            ios_zhuyin: None,
             clipboard: Self::permission(keys::OPTION_ENABLE_CLIPBOARD, &control_permissions),
             audio: Self::permission(keys::OPTION_ENABLE_AUDIO, &control_permissions),
             // to-do: make sure is the option correct here
@@ -891,6 +897,10 @@ impl Connection<'_> {
                             }
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
+                                #[cfg(windows)]
+                                if !enabled {
+                                    conn.ios_zhuyin.iter_mut().for_each(ios_zhuyin::Filter::clear);
+                                }
                                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                                 if !enabled && conn.authorized {
                                     conn.tx_input.send(MessageInput::ReleaseKeys).ok();
@@ -2106,6 +2116,10 @@ impl Connection<'_> {
             audit["two_factor"] = json!(self.conn_audit_two_factor.as_i64());
         }
         self.post_conn_audit(audit);
+        #[cfg(windows)]
+        if self.is_remote() {
+            self.ios_zhuyin = ios_zhuyin::Filter::for_peer(&self.lr.my_platform).await;
+        }
         #[allow(unused_mut)]
         let mut username = crate::platform::get_active_username();
         let mut res = LoginResponse::new();
@@ -3401,6 +3415,15 @@ impl Connection<'_> {
             }
         } else if self.authorized {
             if self.port_forward_socket.is_some() {
+                return true;
+            }
+            #[cfg(windows)]
+            let mut msg = msg;
+            #[cfg(windows)]
+            if self.peer_keyboard_enabled()
+                && self.ios_zhuyin.as_mut().is_some_and(|f| f.consume(&mut msg))
+            {
+                self.update_auto_disconnect_timer();
                 return true;
             }
             match msg.union {
@@ -5285,6 +5308,10 @@ impl Connection<'_> {
         if let Ok(q) = o.disable_keyboard.enum_value() {
             if q != BoolOption::NotSet {
                 self.disable_keyboard = q == BoolOption::Yes;
+                #[cfg(windows)]
+                if self.disable_keyboard {
+                    self.ios_zhuyin.iter_mut().for_each(ios_zhuyin::Filter::clear);
+                }
                 if let Some(s) = self.server.upgrade() {
                     s.write().unwrap().subscribe(
                         super::clipboard_service::NAME,

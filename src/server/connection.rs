@@ -76,6 +76,8 @@ use crate::virtual_display_manager;
 pub type Sender = mpsc::UnboundedSender<(Instant, Arc<Message>)>;
 
 #[cfg(windows)]
+mod ios_chat_input;
+#[cfg(windows)]
 mod ios_zhuyin;
 #[cfg(target_os = "linux")]
 mod linux_terminal;
@@ -297,6 +299,8 @@ enum MessageInput {
     Key((KeyEvent, bool)),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Pointer((PointerDeviceEvent, i32)),
+    #[cfg(windows)]
+    IosChat(ios_chat_input::Request),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     ReleaseKeys,
     BlockOn,
@@ -417,6 +421,8 @@ pub struct Connection<'a> {
     keyboard: bool,
     #[cfg(windows)]
     ios_zhuyin: Option<ios_zhuyin::Filter>,
+    #[cfg(windows)]
+    ios_chat: ios_chat_input::Mode,
     clipboard: bool,
     audio: bool,
     file: bool,
@@ -662,6 +668,8 @@ impl Connection<'_> {
             keyboard: Self::permission(keys::OPTION_ENABLE_KEYBOARD, &control_permissions),
             #[cfg(windows)]
             ios_zhuyin: None,
+            #[cfg(windows)]
+            ios_chat: Default::default(),
             clipboard: Self::permission(keys::OPTION_ENABLE_CLIPBOARD, &control_permissions),
             audio: Self::permission(keys::OPTION_ENABLE_AUDIO, &control_permissions),
             // to-do: make sure is the option correct here
@@ -900,6 +908,7 @@ impl Connection<'_> {
                                 #[cfg(windows)]
                                 if !enabled {
                                     conn.ios_zhuyin.iter_mut().for_each(ios_zhuyin::Filter::clear);
+                                    conn.pause_ios_chat();
                                 }
                                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                                 if !enabled && conn.authorized {
@@ -1383,6 +1392,8 @@ impl Connection<'_> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn handle_input(receiver: std_mpsc::Receiver<MessageInput>, tx: Sender) {
         let mut block_input_mode = false;
+        #[cfg(windows)]
+        let mut ios_field = None;
         let mut sent_keys = false;
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
@@ -1450,6 +1461,8 @@ impl Connection<'_> {
                     MessageInput::Pointer((msg, id)) => {
                         handle_pointer(&msg, id);
                     }
+                    #[cfg(windows)]
+                    MessageInput::IosChat(request) => request.run(&mut ios_field),
                     MessageInput::ReleaseKeys => release_pressed_keys(),
                     MessageInput::BlockOn => {
                         let (ok, msg) = crate::platform::block_input(true);
@@ -2119,6 +2132,7 @@ impl Connection<'_> {
         #[cfg(windows)]
         if self.is_remote() {
             self.ios_zhuyin = ios_zhuyin::Filter::for_peer(&self.lr.my_platform).await;
+            self.ios_chat = ios_chat_input::Mode::for_peer(&self.lr.my_platform).await;
         }
         #[allow(unused_mut)]
         let mut username = crate::platform::get_active_username();
@@ -3420,6 +3434,8 @@ impl Connection<'_> {
             #[cfg(windows)]
             let mut msg = msg;
             #[cfg(windows)]
+            self.observe_ios_chat_focus(&msg);
+            #[cfg(windows)]
             if self.peer_keyboard_enabled()
                 && self.ios_zhuyin.as_mut().is_some_and(|f| f.consume(&mut msg))
             {
@@ -4163,6 +4179,10 @@ impl Connection<'_> {
                         }
                     }
                     Some(misc::Union::ChatMessage(c)) => {
+                        #[cfg(windows)]
+                        if self.handle_ios_chat(&c.text).await {
+                            return true;
+                        }
                         self.send_to_cm(ipc::Data::ChatMessage { text: c.text });
                         self.chat_unanswered = true;
                         self.update_auto_disconnect_timer();
@@ -5311,6 +5331,7 @@ impl Connection<'_> {
                 #[cfg(windows)]
                 if self.disable_keyboard {
                     self.ios_zhuyin.iter_mut().for_each(ios_zhuyin::Filter::clear);
+                    self.pause_ios_chat();
                 }
                 if let Some(s) = self.server.upgrade() {
                     s.write().unwrap().subscribe(

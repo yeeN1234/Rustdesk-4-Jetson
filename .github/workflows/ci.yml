@@ -82,7 +82,7 @@ jobs:
           # - { target: x86_64-pc-windows-gnu       , os: windows-2022                  }
           # - { target: x86_64-pc-windows-msvc      , os: windows-2022                  }
           # - { target: aarch64-pc-windows-msvc     , os: windows-11-arm                }
-          - { target: x86_64-unknown-linux-gnu    , os: ubuntu-24.04                  }
+          - { target: x86_64-unknown-linux-gnu    , os: ubuntu-24.04, use-cross: false }
           # - { target: x86_64-unknown-linux-musl   , os: ubuntu-20.04, use-cross: true }
     steps:
     - name: Free Disk Space (Ubuntu)
@@ -110,7 +110,13 @@ jobs:
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       with:
         persist-credentials: false
+        fetch-depth: 2
         submodules: recursive
+
+    - name: Check translation tables and cross-language interfaces
+      env:
+        CONTRACT_BASE: HEAD^
+      run: python3 .github/scripts/check_contracts.py
 
     - name: Install prerequisites
       shell: bash
@@ -139,6 +145,9 @@ jobs:
                libxdo-dev \
                libxfixes-dev \
                nasm \
+               x11-xserver-utils \
+               xauth \
+               xvfb \
                wget
             ;;
           # arm-unknown-linux-*) sudo apt-get -y update ; sudo apt-get -y install gcc-arm-linux-gnueabihf ;;
@@ -161,7 +170,7 @@ jobs:
       with:
         toolchain: stable
         targets: ${{ matrix.job.target }}
-        components: ''
+        components: clippy
 
     - name: Show version information (Rust, cargo, GCC)
       shell: bash
@@ -172,6 +181,15 @@ jobs:
         rustup default
         cargo -V
         rustc -V
+
+    - name: Check imports and async calls on new Rust lines
+      run: |
+        cargo test --locked --target-dir target/rust-rules --manifest-path .github/scripts/rust_rules/Cargo.toml
+        python3 .github/scripts/check_clippy.py HEAD^ --syntax
+
+    - name: Verify Jetson packages without installing them
+      if: matrix.job.target == 'x86_64-unknown-linux-gnu'
+      run: bash jetson/scripts/test-build-deb.sh
 
     - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
       with:
@@ -184,6 +202,15 @@ jobs:
         use-cross: ${{ matrix.job.use-cross }}
         command: build
         args: --locked --target=${{ matrix.job.target }}
+
+    - name: Check Rust diagnostics on new lines
+      shell: bash
+      run: |
+        set -o pipefail
+        cargo clippy --locked --target=${{ matrix.job.target }} --workspace --all-targets --no-deps \
+          --message-format=json -- -W clippy::unwrap_used -W clippy::expect_used \
+          -W clippy::redundant_clone -W clippy::let_underscore_must_use \
+          | python3 .github/scripts/check_clippy.py HEAD^
 
     - name: clean
       shell: bash
@@ -242,7 +269,6 @@ jobs:
             ;;
         esac;
 
-        #deprecated echo ::set-output name=CARGO_TEST_OPTIONS::${CARGO_TEST_OPTIONS}
         echo "CARGO_TEST_OPTIONS=${CARGO_TEST_OPTIONS}" >> $GITHUB_ENV
         echo "CARGO_TEST_OPTIONS=${CARGO_TEST_OPTIONS}" >> $GITHUB_OUTPUT
 
@@ -253,6 +279,18 @@ jobs:
         command: test
         args: --locked --target=${{ matrix.job.target }} ${{ steps.test-options.outputs.CARGO_TEST_OPTIONS}}
 
+    - name: Compare the two screenshot conversions on an isolated X11 display
+      if: matrix.job.target == 'x86_64-unknown-linux-gnu'
+      shell: bash
+      run: |
+        cargo build --locked --target=${{ matrix.job.target }} -p scrap --example screenshot
+        example="$PWD/target/${{ matrix.job.target }}/debug/examples/screenshot"
+        cd "$(mktemp -d)"
+        timeout 30 xvfb-run -a -s "-screen 0 800x600x24 -nolisten tcp -noreset" \
+          sh -ec 'xsetroot -solid "#204060"; "$1"' sh "$example"
+        test -s screenshot0_1.png
+        cmp screenshot0_1.png screenshot0_2.png
+
     # drm and unix-file-copy-paste are off by default, so the run above compiles none of their tests.
     - name: Run drm and unix-file-copy-paste tests
       if: matrix.job.target == 'x86_64-unknown-linux-gnu'
@@ -261,4 +299,5 @@ jobs:
         cargo test --locked --target=${{ matrix.job.target }} --lib --features drm,drm-wake
         cargo test --locked --target=${{ matrix.job.target }} -p scrap --features drm
         cargo test --locked --target=${{ matrix.job.target }} -p scrap --lib --features wayland,jetson
+        cargo test --locked --target=${{ matrix.job.target }} -p scrap --lib --features wayland,jetson-fault-test
         cargo test --locked --target=${{ matrix.job.target }} -p clipboard --features unix-file-copy-paste

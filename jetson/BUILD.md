@@ -12,11 +12,8 @@
 - Rust 1.75
 - vcpkg 的 libvpx、libyuv、libaom、opus（arm64-linux）
 - 系統的 GStreamer 1.14 開發套件與 L4T 的 `nvv4l2*enc` 元件
-- `src/bridge_generated.rs`、`src/bridge_generated.io.rs`：以 flutter_rust_bridge_codegen 1.80.1 從 `src/flutter_ffi.rs` 產生，
-  做法照官方 `.github/workflows/bridge.yml` 的預設組合：Flutter 3.22.3，`flutter/pubspec.yaml` 的 `extended_text` 改成 13.0.0、
-  套用 `.github/patches/flutter_3.22_bridge_pubspec.lock.diff`，`flutter pub get --enforce-lockfile` 之後執行
-  `flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h`。
-  換官方版本後要重新產生；沿用舊的會編譯失敗（`file not found for module bridge_generated` 或 `EventToUI: IntoIntoDart` 不成立）
+- 使用與本次原始碼相符的 `bridge-artifact`，取出 `src/bridge_generated.rs` 與 `src/bridge_generated.io.rs`。
+  工具版本、鎖檔修補和產生步驟見 [橋接工作流程](../.github/workflows/bridge.yml) 的預設組合。變更 FFI 後請換用對應產物。
 - 官方 `rustdesk-1.5.5-aarch64.deb`（取其中的 Flutter 介面檔案與安裝腳本）
 
 ## 編譯
@@ -52,8 +49,8 @@ export PATH="$(cd ../tools && pwd):$PATH" CC=cc CXX=c++
   把相關的 `.pc`（xcursor、xft、xinerama、xtst）複製一份、`libdir` 改成 `/usr/lib/aarch64-linux-gnu`，放在 `PKG_CONFIG_PATH`
   最前面；連結時仍經 `LIBRARY_PATH` 找到開發檔。
 
-改了 `RUSTFLAGS` 或 `CC` 會整個重編。編完用 `strings target/release/liblibrustdesk.so | grep "$HOME"` 檢查。
-應該沒有任何輸出。
+改了 `RUSTFLAGS` 或 `CC` 會整個重編。打包時會比對一般帳號的家目錄。跨機建置或以 root 打包時，
+請另用 `strings` 確認函式庫不含原建置者的私人路徑。
 
 ## 在 x86_64 電腦上交叉編譯
 
@@ -78,7 +75,7 @@ ln -sf cc tools/aarch64-linux-gnu-gcc && ln -sf cc tools/aarch64-linux-gnu-g++
   `relsrc-cc.sh` 依呼叫時的名稱轉給 `/usr/bin/aarch64-linux-gnu-gcc`。
 - pkg-config 的目錄要用目標專屬的 `PKG_CONFIG_LIBDIR_aarch64_unknown_linux_gnu`。設成不分目標的 `PKG_CONFIG_LIBDIR`，
   編譯過程中在 x86_64 上執行的建置程式會找不到主機的 OpenSSL。
-- `build.sh [features] [jobs]`：預設 `flutter,unix-file-copy-paste,jetson`、10 個工作，以較低優先權執行。
+- 需要調整功能或平行度時，執行[交叉編譯腳本](cross/build.sh) `build.sh [features] [jobs]`。
 - 打包（`build-deb.sh`）與實測仍在 Nano 上做。
 
 ## 打包 .deb
@@ -87,43 +84,22 @@ ln -sf cc tools/aarch64-linux-gnu-gcc && ln -sf cc tools/aarch64-linux-gnu-g++
 bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.4.1 out/
 ```
 
-腳本只換掉官方安裝包裡的 `librustdesk.so`、改寫 control（版本、說明、依賴）；systemd 服務檔加上 `Restart=on-failure`、`RestartSec=3`（0.4.1 起，服務異常結束後自動重開），其餘沿用官方；
-安裝腳本也沿用官方，只改四行，把升級時多餘的訊息收掉（`prerm` 的 `rm` 改 `rm -f`、`preinst` 停止服務的輸出不顯示、`prerm` 的 `systemctl disable` 與 `postinst` 的 `systemctl enable` 加 `--quiet`）。
-依賴拿掉了 18.04 沒有的 `gstreamer1.0-pipewire`（只有 Wayland 擷取用得到）與程式沒有呼叫的 `curl`，
-加上函式庫實際連結到的 GStreamer、PulseAudio、libXtst、libXcursor，在一般 L4T 映像上不必連網就能安裝。
-複製貼上檔案要用 `fusermount`，由 `fuse3` 或 `fuse` 提供，0.4.1 起列在 Recommends（缺了只影響這項功能，不擋安裝）。
-官方 1.5.5 起附 DRM 擷取用的 `usr/lib/rustdesk/libdrmtap.so*`（要 GLIBC 2.34），本版沒有開 `drm` 功能、不會載入它，打包時拿掉；
-傳入的函式庫若含 `drmtap` 字串，腳本會停下。
-0.3.1 起升級時不先停服務：`prerm` 在升級時不動作、`preinst` 在升級時不停服務、`postinst` 最後用 `systemctl restart`，
-遠端連線只在安裝的最後一步中斷一兩秒，客戶端會自己連回（從沒有這項修改的版本升上來的那一次除外）。產出的檔名是 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `…-jetson-arm64.deb`）。
+使用相同上游版本的官方 arm64 底包。[打包腳本](scripts/build-deb.sh) 會保留 Flutter 介面，換入新函式庫，並排除 Ubuntu 18.04 無法載入的 DRM 元件。
+檔案複製貼上需要 `fuse3` 或 `fuse` 提供的 `fusermount`，缺少時仍可安裝。
+
+自 0.3.1 起，升級到最後才重啟服務。若從更早的版本或官方版升級，舊的移除腳本仍會先停服務。
+在備有 Clang、Rust（含 `rust-lld`）及 `dpkg-deb` 的 Linux 上執行 [`bash jetson/scripts/test-build-deb.sh`](scripts/test-build-deb.sh) 可離線驗證打包結果，過程不會安裝服務。
 
 ## 執行期開關
 
-- `RUSTDESK_JETSON_VP8=0`：VP8 改用 libvpx
-- `RUSTDESK_JETSON_H26X=0`：不提供 H.264／H.265
-- `RUSTDESK_MOUSE_COALESCE=0`：不合併滑鼠移動
-- `RUSTDESK_X11_NO_FLIP=0`：擷取畫面期間不關 OpenGL 翻頁（X 只讀得到合成器一半的畫面，改用下面的補畫）
-- `RUSTDESK_X11_REPAINT_NUDGE=0`：不做補畫（只在翻頁關不掉、或設了 `RUSTDESK_X11_NO_FLIP=0` 時才會用到；合成器出一張後再讓它出一張，讓 X 讀得到最新畫面）
-- `RUSTDESK_X11_CAPTURE_AHEAD=0`：不另開執行緒讀畫面（讀畫面、轉換、編碼依序執行，畫面沒變也照幀率讀）
-- `RUSTDESK_JETSON_CLOCKS=0`：連線編碼時不調高編碼器（NVENC）與影像合成器（VIC）的最低時脈（0.4.0 起；只在 devfreq 有 `.nvenc` 節點的機型啟用，例如 Orin NX，Nano 沒有）。這個變數由服務本身讀取
-
-以系統服務執行時，這些變數要加在服務的環境（例如 `systemctl edit rustdesk` 加 `Environment=...`）。
+見[各功能的停用開關](../README.zh-TW.md#改了什麼)。以系統服務執行時，請用 `systemctl edit rustdesk` 將 `Environment=...` 設在服務環境。
 
 ## 測試回退路徑
 
-編譯時把 `jetson` 換成 `jetson-fault-test`，就能用環境變數讓硬體編碼故意失敗：
+將建置功能 `jetson` 換成 `jetson-fault-test`，例如以 `RUSTDESK_JETSON_FAULT=h265:every20` 讓 H.265 每 20 張失敗一次。
+其他格式見 [`Fault` 及其測試](../libs/scrap/src/common/jetson.rs)。正式版不含故障注入。
 
-```bash
-cargo build --release --locked --jobs 2 --lib --features flutter,unix-file-copy-paste,jetson-fault-test
-RUSTDESK_JETSON_FAULT=h265:init  ...   # 建立 H.265 編碼器時失敗
-RUSTDESK_JETSON_FAULT=h265:300   ...   # 第 300 張起編碼失敗
-RUSTDESK_JETSON_FAULT=vp8:init   ...   # 也可用 vp8、h264
-RUSTDESK_JETSON_FAULT=h265:delay1000 ...  # 每個編碼流程的第一張晚 1000 ms 才出來
-RUSTDESK_JETSON_FAULT=h265:every20 ...    # 每第 20 張失敗一次（0.2.15 起）
-RUSTDESK_JETSON_FAULT=h265:slow800@30 ... # 第 30 張晚 800 ms 才出來（0.2.15 起）
-```
-
-這個開關只供測試，發行版不包含。
+在 Linux 執行 `cargo test --locked -p scrap --lib --features wayland,jetson-fault-test` 可驗證指令解析。實際的編碼器切換仍需要 Jetson。
 
 2026-12-05 以 1.5.3-nano.0.2.1 在 Nano（1920×1080）上測過六種情境：H.265、H.264、VP8 各在建立時失敗、以及第 30 張起失敗。
 結果都照設計：H.264／H.265 退到硬體 VP8，並且不再提供 H.264／H.265；硬體 VP8 建立時失敗改用 libvpx，編碼中失敗則之後的

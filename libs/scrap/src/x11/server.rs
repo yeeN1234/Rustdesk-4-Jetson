@@ -25,7 +25,8 @@ impl Server {
     }
 
     pub fn default() -> Result<Rc<Server>, Error> {
-        Ok(Rc::new(Server::connect(ptr::null())?))
+        // SAFETY: XCB accepts null to select the display from DISPLAY.
+        Ok(Rc::new(unsafe { Server::connect(ptr::null())? }))
         /*
         let mut res = Err(Error::from(0));
         SERVER.with(|xdo| {
@@ -59,7 +60,13 @@ impl Server {
         */
     }
 
-    pub fn connect(addr: *const i8) -> Result<Server, Error> {
+    /// # Safety
+    /// `addr` must be null or point to a readable NUL-terminated string for this call.
+    ///
+    /// ```compile_fail,E0133
+    /// let _ = scrap::x11::Server::connect(std::ptr::null());
+    /// ```
+    pub unsafe fn connect(addr: *const i8) -> Result<Server, Error> {
         unsafe {
             let mut screenp = 0;
             let raw = xcb_connect(addr, &mut screenp);

@@ -1,0 +1,12 @@
+[package]
+name = "rust-rules"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Keep CI-only parsing out of the app and its platform builds.
+[workspace]
+
+[dependencies]
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
+syn = { version = "2", default-features = false, features = ["full", "parsing", "visit", "extra-traits"] }

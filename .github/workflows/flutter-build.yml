@@ -12,6 +12,9 @@ on:
       publish-update-metadata:
         type: boolean
         default: false
+      build-web:
+        type: boolean
+        default: false
 
 # NOTE: F-Droid builder script 'flutter/build_fdroid.sh' reads environment
 # variables from this workflow!
@@ -1139,6 +1142,11 @@ jobs:
         working-directory: flutter
         run: flutter test --timeout 60s
 
+      - name: Run browser-only Dart tests
+        if: ${{ !inputs.upload-artifact && matrix.job.arch == 'x86_64' }}
+        working-directory: flutter
+        run: flutter test --no-pub --timeout 60s --platform chrome test/floating_mouse_hold_test.dart
+
       - name: Setup vcpkg with Github Actions binary cache
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
         with:
@@ -1601,17 +1609,7 @@ jobs:
 
       - name: Check JNI natives are in ffi.FFI
         # Custom clients rename com.carriez.flutter_hbb; only ffi.FFI keeps its name.
-        shell: bash
-        run: |
-          bad=0
-          grep -rnE --include='*.rs' 'fn Java_' src libs | grep -v 'fn Java_ffi_FFI_' && bad=1
-          grep -rl --include='*.kt' 'external fun' flutter/android \
-            | grep -vx 'flutter/android/app/src/main/kotlin/ffi.kt' && bad=1
-          grep -rn --include='*.rs' 'com/carriez' src libs && bad=1
-          if [ "$bad" = 1 ]; then
-            echo "::error::Declare Android natives in ffi.FFI, export them as Java_ffi_FFI_*, and do not look up app classes by name (see AGENTS.md)"
-            exit 1
-          fi
+        run: python3 .github/scripts/check_contracts.py Android
 
       - name: Install flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
@@ -2003,7 +2001,7 @@ jobs:
         if: env.ANDROID_SIGNING_KEY != null && env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.apk
+          name: rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk
           path: ${{steps.sign-rustdesk.outputs.signedReleaseFile}}
 
       - name: Publish signed apk package
@@ -3208,7 +3206,7 @@ jobs:
             flatpak/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.flatpak
 
   build-rustdesk-web:
-    if: False
+    if: inputs.build-web
     needs: [validate-update-metadata-keys]
     name: build-rustdesk-web
     runs-on: ubuntu-22.04

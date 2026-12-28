@@ -2,7 +2,7 @@
 // Sometimes reboot is needed to refresh sudoers.
 
 use crate::lang::translate;
-use base::platform::linux::CMD_SH;
+use base::platform::linux::{shell_quote, CMD_SH};
 use gtk::{glib, prelude::*};
 use hbb_common::{
     anyhow::{bail, Error},
@@ -476,18 +476,9 @@ fn child(su_user: Option<String>, args: Vec<String>) -> ResultType<()> {
     params.push(CMD_SH.to_string());
     params.push("-c".to_string());
 
-    let command = args
-        .iter()
-        .map(|s| {
-            if su_user.is_some() {
-                s.to_string()
-            } else {
-                quote_shell_arg(s, true)
-            }
-        })
-        .collect::<Vec<String>>()
-        .join(" ");
-    let mut command = if bsd {
+    // Service management passes a complete script to sh -c, including quoted paths.
+    let command = args.join(" ");
+    let command = if bsd {
         let lc = match std::env::var("LC_ALL") {
             Ok(lc_all) => {
                 if lc_all.contains('\'') {
@@ -504,12 +495,9 @@ fn child(su_user: Option<String>, args: Vec<String>) -> ResultType<()> {
         };
         format!("{}exec {}", lc, command)
     } else {
-        command.to_string()
+        command
     };
-    if su_user.is_some() {
-        command = format!("'{}'", quote_shell_arg(&command, false));
-    }
-    params.push(command);
+    params.push(command_for_shell(command, su_user.is_some()));
     std::env::set_var("LC_ALL", "C");
 
     if let Some(user) = &su_user {
@@ -760,17 +748,26 @@ fn error_dialog_and_exit(err_msg: &str, exit_code: i32) {
     std::process::exit(exit_code);
 }
 
-fn quote_shell_arg(arg: &str, add_splash_if_match: bool) -> String {
-    let mut rv = arg.to_string();
-    let re = hbb_common::regex::Regex::new("(\\s|[][!\"#$&'()*,;<=>?\\^`{}|~])");
-    let Ok(re) = re else {
-        return rv;
-    };
-    if re.is_match(arg) {
-        rv = rv.replace("'", "'\\''");
-        if add_splash_if_match {
-            rv = format!("'{}'", rv);
-        }
+fn command_for_shell(command: String, via_su: bool) -> String {
+    if via_su {
+        shell_quote(&command)
+    } else {
+        command
     }
-    rv
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn script_survives_the_extra_shell_used_by_su() {
+        let script = "printf '%s' 'a b'; printf '%s' c";
+        assert_eq!(super::command_for_shell(script.into(), false), script);
+        let quoted = super::command_for_shell(script.into(), true);
+        let output = std::process::Command::new(super::CMD_SH.as_str())
+            .args(["-c", &format!("printf '%s' {quoted}")])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, script.as_bytes());
+    }
 }

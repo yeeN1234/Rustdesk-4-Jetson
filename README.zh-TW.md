@@ -31,6 +31,8 @@
 
 ## Jetson 重點
 
+[Jetson 低延遲測試紀錄](docs/jetson-p0.zh-TW.md) 分列 H.265 解碼幀率、VP8 實見幀率、點擊回應和測試限制。
+
 以下數據來自既有 Jetson 版本。1080p 動畫下，Nano 測得 42～47 fps，Orin NX 測得 54～59 fps。測試環境與不同版本的差異見[實測結果](#實測結果)。
 
 - 官方 RustDesk 的 arm64 安裝包在 Jetson Nano（L4T R32.7、Ubuntu 18.04、GLIBC 2.27）上**裝不起來**：

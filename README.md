@@ -31,6 +31,8 @@ Previously known as RustDesk for Jetson, RustDesk Nexus is maintained independen
 
 ## Jetson highlights
 
+[Jetson low-latency trials](docs/jetson-p0.zh-TW.md) (Traditional Chinese) separate H.265 decoded frames, VP8 displayed frames, click response times and test limitations.
+
 The benchmarks below cover previous Jetson releases. For a 1080p animation, the Nano reached 42–47 fps and the Orin NX reached 54–59 fps. See [measured results](#measured-results) for the test conditions and versions.
 
 - The official RustDesk arm64 package **does not install** on the Jetson Nano (L4T R32.7, Ubuntu 18.04, GLIBC 2.27):

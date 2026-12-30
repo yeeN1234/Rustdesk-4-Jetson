@@ -8,6 +8,7 @@ import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/display.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
+import 'package:flutter_hbb/models/microphone_redirection.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -852,6 +853,11 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       toolbarItems.add(_KeyboardMenu(id: widget.id, ffi: widget.ffi));
     }
     toolbarItems.add(_ChatMenu(id: widget.id, ffi: widget.ffi));
+    if (!isWeb && isWindows && widget.ffi.connType == ConnType.defaultConn) {
+      toolbarItems.add(_MicrophoneMenu(ffi: widget.ffi));
+      toolbarItems
+          .add(MicrophoneInputMenu(ffi: widget.ffi, horizontal: isHorizontal));
+    }
     if (!isWeb) {
       toolbarItems.add(_VoiceCallMenu(id: widget.id, ffi: widget.ffi));
     }
@@ -2842,6 +2848,8 @@ class _ChatMenuState extends State<_ChatMenu> {
   @override
   Widget build(BuildContext context) {
     if (isWeb ||
+        (isWindows &&
+            context.select<FfiModel, bool>((m) => m.sendingMicrophone)) ||
         bind.mainGetBuildinOption(key: kOptionHideToolbarVoiceCall) == 'Y') {
       return buildTextChatButton();
     } else {
@@ -2893,6 +2901,314 @@ class _ChatMenuState extends State<_ChatMenu> {
       ffi: widget.ffi,
       onPressed: () =>
           bind.sessionRequestVoiceCall(sessionId: widget.ffi.sessionId),
+    );
+  }
+}
+
+class _MicrophoneMenu extends StatelessWidget {
+  final FFI ffi;
+  const _MicrophoneMenu({required this.ffi});
+
+  @override
+  Widget build(BuildContext context) {
+    final model = Provider.of<FfiModel>(context);
+    if (!model.pi.features.microphoneRedirection) return const Offstage();
+    return Obx(() {
+      final calling =
+          ffi.chatModel.voiceCallStatus.value != VoiceCallStatus.notStarted;
+      final denied = model.permissions['audio'] == false;
+      final disabled = !model.sendingMicrophone && (calling || denied);
+      final state =
+          disabled ? (calling ? 'voice' : 'denied') : model.microphoneState;
+      final (icon, color, hover) = switch (state) {
+        'active' => (
+            Icons.mic,
+            _ToolbarTheme.redColor,
+            _ToolbarTheme.hoverRedColor
+          ),
+        'starting' => (
+            Icons.hourglass_top,
+            _ToolbarTheme.blueColor,
+            _ToolbarTheme.hoverBlueColor
+          ),
+        'off' || 'voice' => (
+            Icons.mic_off,
+            _ToolbarTheme.inactiveColor,
+            _ToolbarTheme.hoverInactiveColor
+          ),
+        _ => (Icons.error_outline, Colors.deepOrange, Colors.deepOrangeAccent),
+      };
+      final active = model.microphoneActiveInput;
+      return _IconMenuButton(
+        icon: SizedBox.square(
+            dimension: _ToolbarTheme.buttonSize,
+            child: Icon(icon, color: Colors.white, size: 20)),
+        tooltip: state == 'active' && active.isNotEmpty
+            ? '${microphoneText(state)}\n$active'
+            : microphoneText(state),
+        color: color,
+        hoverColor: hover,
+        onPressed: disabled
+            ? null
+            : () => bind.sessionToggleOption(
+                sessionId: ffi.sessionId, value: kMicrophoneRedirection),
+      );
+    });
+  }
+}
+
+class MicrophoneInputMenu extends StatelessWidget {
+  final FFI ffi;
+  final bool horizontal;
+  const MicrophoneInputMenu(
+      {super.key, required this.ffi, required this.horizontal});
+
+  @override
+  Widget build(BuildContext context) {
+    final model = Provider.of<FfiModel>(context);
+    if (!model.pi.features.microphoneRedirection) return const Offstage();
+    final sending = model.sendingMicrophone;
+    final active = model.microphoneActiveInput;
+    final width = horizontal ? 20.0 : _ToolbarTheme.buttonSize;
+    return _IconSubmenuButton(
+      ffi: ffi,
+      tooltip: microphoneText(sending ? 'stop_first' : 'source'),
+      color: _ToolbarTheme.inactiveColor,
+      hoverColor: _ToolbarTheme.hoverInactiveColor,
+      width: width,
+      icon: SizedBox(
+          width: width,
+          height: _ToolbarTheme.buttonSize,
+          child:
+              const Icon(Icons.arrow_drop_down, size: 20, color: Colors.white)),
+      menuChildrenGetter: (_) => [
+        if (sending) ...[
+          if (active.isNotEmpty) _microphoneNotice(active),
+          _microphoneNotice(microphoneText('stop_first')),
+        ] else
+          _MicrophoneChoices(ffi: ffi, model: model),
+      ],
+    );
+  }
+}
+
+Widget _microphoneNotice(String text) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: Text(text),
+    );
+
+// A fresh submenu loads the local list once. Hover and layout rebuilds should
+// not probe Windows, and reconnecting a device only requires reopening the menu.
+class _MicrophoneChoices extends StatefulWidget {
+  final FFI ffi;
+  final FfiModel model;
+  const _MicrophoneChoices({required this.ffi, required this.model});
+
+  @override
+  State<_MicrophoneChoices> createState() => _MicrophoneChoicesState();
+}
+
+class _MicrophoneChoicesState extends State<_MicrophoneChoices> {
+  late final inputs = microphoneInputs(widget.ffi.sessionId);
+  late final selected = bind.getLocalFlutterOption(k: kMicrophoneInput);
+
+  Future<void> select(String? id) async {
+    if (id == null || id == selected || widget.model.sendingMicrophone) return;
+    try {
+      await bind.setLocalFlutterOption(k: kMicrophoneInput, v: id);
+    } catch (_) {
+      showToast(microphoneText('save_failed'));
+    }
+  }
+
+  Widget choice(String id, String name) => RdoMenuButton<String>(
+        ffi: widget.ffi,
+        value: id,
+        groupValue: selected,
+        onChanged: select,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 260),
+          child: Text(name),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<MicrophoneInput>>(
+      future: inputs,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _microphoneNotice(microphoneText('list_failed'));
+        }
+        if (!snapshot.hasData) {
+          return const Padding(
+            padding: EdgeInsets.all(12),
+            child: SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2)),
+          );
+        }
+        final available = snapshot.data!;
+        final current =
+            available.where((device) => device.isDefault).firstOrNull;
+        final primary = selected.isEmpty
+            ? current
+            : available.where((d) => d.id == selected).firstOrNull;
+        final system = microphoneText('default');
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (selected.isNotEmpty && !available.any((d) => d.id == selected))
+              _microphoneNotice(microphoneText('input_unavailable')),
+            choice('', current == null ? system : '$system — ${current.name}'),
+            const Divider(),
+            if (available.isEmpty)
+              _microphoneNotice(microphoneText('no_inputs')),
+            for (final device in available) choice(device.id, device.name),
+            if (primary != null &&
+                widget.model.permissions['audio'] != false) ...[
+              const Divider(),
+              _SubmenuButton(
+                ffi: widget.ffi,
+                menuChildren: [
+                  _MicrophoneMix(
+                    ffi: widget.ffi,
+                    model: widget.model,
+                    primary: primary,
+                    devices: available,
+                  ),
+                ],
+                child: Text(microphoneText('mix')),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+// Build only on explicit submenu open. The selection is transient so a
+// later press on the main microphone button never resumes an application tap.
+class _MicrophoneMix extends StatefulWidget {
+  const _MicrophoneMix({
+    required this.ffi,
+    required this.model,
+    required this.primary,
+    required this.devices,
+  });
+  final FFI ffi;
+  final FfiModel model;
+  final MicrophoneInput primary;
+  final List<MicrophoneInput> devices;
+  @override
+  State<_MicrophoneMix> createState() => _MicrophoneMixState();
+}
+
+class _MicrophoneMixState extends State<_MicrophoneMix> {
+  late final apps = audioApplications(widget.ffi.sessionId);
+  String? selected;
+  int percent = 50;
+
+  Future<void> start() async {
+    if (selected == null ||
+        widget.model.sendingMicrophone ||
+        widget.model.permissions['audio'] == false) return;
+    try {
+      await bind.sessionSetCommon(
+        sessionId: widget.ffi.sessionId,
+        key: kStartMicrophoneMix,
+        value: jsonEncode({
+          'primary': widget.primary.id,
+          'source': selected,
+          'percent': percent,
+        }),
+      );
+    } catch (_) {
+      showToast(microphoneText('failed'));
+    }
+  }
+
+  Widget source(String id, String name) => RdoMenuButton<String>(
+        value: id,
+        groupValue: selected,
+        closeOnActivate: false,
+        onChanged: (v) => setState(() => selected = v),
+        child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      );
+
+  Widget heading(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 9, 12, 4),
+        child: Text(text, style: Theme.of(context).textTheme.labelLarge),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final other = widget.devices.where((d) => d.id != widget.primary.id);
+    return SizedBox(
+      width: 304,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(children: [
+              const Icon(Icons.mic, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Text(widget.primary.name,
+                      maxLines: 2, overflow: TextOverflow.ellipsis)),
+            ]),
+          ),
+          const Divider(height: 1),
+          if (other.isNotEmpty) heading(microphoneText('mix_source')),
+          for (final d in other) source(d.id, d.name),
+          heading(microphoneText('apps')),
+          FutureBuilder<List<AudioApplication>>(
+            future: apps,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return _microphoneNotice(microphoneText('app_error'));
+              }
+              if (!snapshot.hasData) return const LinearProgressIndicator();
+              final choices = snapshot.data!;
+              if (choices.isEmpty) {
+                return _microphoneNotice(microphoneText('no_apps'));
+              }
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final app in choices) source(app.id, app.name),
+                  _microphoneNotice(microphoneText('apps_hint')),
+                ],
+              );
+            },
+          ),
+          const Divider(height: 1),
+          heading("${microphoneText('mix_gain')}   $percent%"),
+          Slider(
+            min: 5,
+            max: 100,
+            divisions: 19,
+            value: percent.toDouble(),
+            semanticFormatterCallback: (v) => '${v.round()}%',
+            onChanged: (v) => setState(() => percent = v.round()),
+          ),
+          MenuButton(
+            ffi: widget.ffi,
+            onPressed: selected == null ? null : start,
+            child: Row(children: [
+              const Icon(Icons.graphic_eq, size: 18),
+              const SizedBox(width: 8),
+              Text(microphoneText('mix_start')),
+            ]),
+          ),
+        ],
+      ),
     );
   }
 }

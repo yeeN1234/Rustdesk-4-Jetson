@@ -7,7 +7,7 @@ use crate::{
     ui_interface::use_texture_render,
 };
 use async_trait::async_trait;
-#[cfg(all(target_os = "windows", not(feature = "flutter")))]
+#[cfg(windows)]
 use base::config::keys;
 #[cfg(not(feature = "flutter"))]
 use base::fs;
@@ -390,7 +390,21 @@ impl<T: InvokeUiSession> Session<T> {
         self.lc.read().unwrap().get_ui_flutter(&k)
     }
 
+    #[cfg(all(windows, feature = "flutter"))]
+    pub fn start_mic_mix(&self, mix: crate::microphone::Mix) {
+        // Pin both sources exactly as shown when the user chose Start.
+        self.send(Data::Microphone(crate::microphone::Event::StartMix(mix)));
+    }
+
     pub fn toggle_option(&self, name: String) {
+        #[cfg(all(windows, feature = "flutter"))]
+        if name == keys::OPTION_MICROPHONE_REDIRECTION {
+            // Resolve the controller-local choice at the click, not when READY
+            // arrives. A different window may change its preference meanwhile.
+            let input = LocalConfig::get_flutter_option(keys::OPTION_MICROPHONE_REDIRECTION_INPUT);
+            self.send(Data::Microphone(crate::microphone::Event::Toggle(input)));
+            return;
+        }
         let msg = self.lc.write().unwrap().toggle_option(name.clone());
         #[cfg(all(target_os = "windows", not(feature = "flutter")))]
         if name == keys::OPTION_ENABLE_FILE_COPY_PASTE {
@@ -414,6 +428,10 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn get_toggle_option(&self, name: String) -> bool {
+        #[cfg(all(windows, feature = "flutter"))]
+        if name == keys::OPTION_MICROPHONE_REDIRECTION {
+            return self.lc.read().unwrap().microphone_input.is_some();
+        }
         self.lc.read().unwrap().get_toggle_option(&name)
     }
 
@@ -1751,6 +1769,8 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn switch_back(&self, id: &str);
     fn portable_service_running(&self, running: bool);
     fn on_voice_call_started(&self);
+    #[cfg(all(windows, feature = "flutter"))]
+    fn on_microphone_redirection(&self, _state: &str, _input: &str) {}
     fn on_voice_call_closed(&self, reason: &str);
     fn on_voice_call_waiting(&self);
     fn on_voice_call_incoming(&self);

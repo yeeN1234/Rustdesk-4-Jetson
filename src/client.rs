@@ -2854,6 +2854,9 @@ pub struct LoginConfigHandler {
     pub(crate) port_forward_login_turn: Arc<hbb_common::tokio::sync::Mutex<()>>,
     pub version: i64,
     features: Option<Features>,
+    #[cfg(all(windows, feature = "flutter"))]
+    // None when off, empty during startup, then the actual local capture name.
+    pub(crate) microphone_input: Option<String>,
     pub session_id: u64, // used for local <-> server communication
     pub supported_encoding: SupportedEncoding,
     restarting_remote_device: bool,
@@ -5064,6 +5067,8 @@ pub enum Data {
     ElevateWithLogon(String, String),
     NewVoiceCall,
     CloseVoiceCall,
+    #[cfg(all(windows, feature = "flutter"))]
+    Microphone(crate::microphone::Event),
     ContinueInsecureConnection,
     ResetDecoder(Option<usize>),
     RenameFile((i32, String, String, bool)),

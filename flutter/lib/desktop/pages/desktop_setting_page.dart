@@ -15,6 +15,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
+import 'package:flutter_hbb/models/microphone_redirection.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/printer_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
@@ -1270,6 +1271,36 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                 enabled: enabled, fakeValue: fakeValue),
             _OptionCheckBox(context, 'Enable audio', kOptionEnableAudio,
                 enabled: enabled, fakeValue: fakeValue),
+            if (!isWeb && isWindows) ...[
+              _OptionCheckBox(
+                  context, microphoneText('allow'), kAllowMicrophoneRedirection,
+                  enabled: enabled,
+                  optSetter: (key, on) =>
+                      bind.mainSetOption(key: key, value: on ? 'Y' : 'N')),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(microphoneText('hint'),
+                    style: Theme.of(context).textTheme.bodySmall),
+              ).marginOnly(left: _kContentHSubMargin, bottom: 4),
+              FutureBuilder<bool>(
+                future: showNativeMicrophone(),
+                builder: (context, availability) {
+                  if (availability.data != true) return const SizedBox.shrink();
+                  return Column(children: [
+                    _OptionCheckBox(
+                        context, microphoneText('driver'), kNativeMicrophone,
+                        enabled: enabled,
+                        optSetter: (key, on) =>
+                            bind.mainSetOption(key: key, value: on ? 'Y' : 'N')),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(microphoneText('driver_hint'),
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ).marginOnly(left: _kContentHSubMargin, bottom: 4),
+                  ]);
+                },
+              ),
+            ],
             _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
                 enabled: enabled, fakeValue: fakeValue),
             _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,

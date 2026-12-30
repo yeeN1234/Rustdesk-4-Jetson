@@ -17,6 +17,7 @@ import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
 import 'package:flutter_hbb/models/file_model.dart';
 import 'package:flutter_hbb/models/group_model.dart';
+import 'package:flutter_hbb/models/microphone_redirection.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/printer_model.dart';
@@ -126,6 +127,10 @@ class FfiModel with ChangeNotifier {
   bool _androidDocumentPickerInterruptedConnection = false;
   bool _viewOnly = false;
   bool _showMyCursor = false;
+  String microphoneState = 'off';
+  String microphoneActiveInput = '';
+  bool get sendingMicrophone =>
+      microphoneState == 'starting' || microphoneState == 'active';
   WeakReference<FFI> parent;
   late final SessionID sessionId;
 
@@ -249,6 +254,8 @@ class FfiModel with ChangeNotifier {
 
   clear() {
     _pi = PeerInfo();
+    microphoneState = 'off';
+    microphoneActiveInput = '';
     lastUserDisplay = null;
     _cancelPendingMonitorRestore();
     _secure = null;
@@ -415,6 +422,16 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'on_url_scheme_received') {
         // currently comes from "_url" ipc of mac and dbus of linux
         onUrlSchemeReceived(evt);
+      } else if (name == 'microphone_redirection' &&
+          _pi.features.microphoneRedirection) {
+        microphoneState = evt['state'] as String? ?? 'failed';
+        microphoneActiveInput = microphoneState == 'active'
+            ? evt['input'] as String? ?? ''
+            : '';
+        if (!sendingMicrophone && microphoneState != 'off') {
+          showToast(microphoneText(microphoneState));
+        }
+        notifyListeners();
       } else if (name == 'on_voice_call_waiting') {
         // Waiting for the response from the peer.
         parent.target?.chatModel.onVoiceCallWaiting();
@@ -1464,6 +1481,23 @@ class FfiModel with ChangeNotifier {
       }
       Map<String, dynamic> features = json.decode(evt['features']);
       _pi.features.privacyMode = features['privacy_mode'] == true;
+      _pi.features.microphoneRedirection = !isWeb &&
+          isWindows &&
+          connType == ConnType.defaultConn &&
+          isPeerWindows &&
+          features['microphone_redirection'] == true;
+      final currentInput = _pi.features.microphoneRedirection
+          ? bind.sessionGetCommonSync(
+              sessionId: sessionId,
+              key: 'microphone-redirection-active-input',
+              param: '')
+          : null;
+      microphoneActiveInput = currentInput ?? '';
+      microphoneState = currentInput == null
+          ? 'off'
+          : currentInput.isEmpty
+              ? 'starting'
+              : 'active';
       if (!isCache) {
         handleResolutions(peerId, evt["resolutions"]);
       }
@@ -4520,6 +4554,7 @@ class Resolution {
 
 class Features {
   bool privacyMode = false;
+  bool microphoneRedirection = false;
 }
 
 const kInvalidDisplayIndex = -1;

@@ -61,7 +61,7 @@ pub fn set_voice_call_input_device(device: Option<String>, set_if_present: bool)
 }
 
 #[inline]
-fn get_audio_input() -> String {
+pub(super) fn get_audio_input() -> String {
     VOICE_CALL_INPUT_DEVICE
         .lock()
         .unwrap()

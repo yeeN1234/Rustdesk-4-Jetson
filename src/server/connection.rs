@@ -457,6 +457,8 @@ pub struct Connection<'a> {
     enable_file_transfer: bool,
     // by peer
     audio_sender: Option<MediaSender>,
+    #[cfg(all(windows, feature = "flutter"))]
+    microphone: crate::microphone::Target,
     // audio by the remote peer/client
     tx_input: std_mpsc::Sender<MessageInput>,
     // handle input messages
@@ -711,6 +713,8 @@ impl Connection<'_> {
             portable: Default::default(),
             from_switch: false,
             audio_sender: None,
+            #[cfg(all(windows, feature = "flutter"))]
+            microphone: Default::default(),
             voice_call_request_timestamp: None,
             voice_calling: false,
             options_in_login: None,
@@ -940,6 +944,8 @@ impl Connection<'_> {
                                 }
                             } else if &name == "audio" {
                                 conn.audio = enabled;
+                                #[cfg(all(windows, feature = "flutter"))]
+                                conn.check_microphone().await;
                                 conn.send_permission(Permission::Audio, enabled).await;
                                 if conn.authorized {
                                     if let Some(s) = conn.server.upgrade() {
@@ -1298,6 +1304,8 @@ impl Connection<'_> {
                     }
                 }
                 _ = second_timer.tick() => {
+                    #[cfg(all(windows, feature = "flutter"))]
+                    conn.check_microphone().await;
                     #[cfg(windows)]
                     conn.portable_check();
                     #[cfg(windows)]
@@ -2290,6 +2298,8 @@ impl Connection<'_> {
         pi.username = username;
         pi.sas_enabled = sas_enabled;
         pi.features = Some(Features {
+            #[cfg(all(windows, feature = "flutter"))]
+            microphone_redirection: self.stream.is_secured(),
             privacy_mode: privacy_mode::is_privacy_mode_supported(),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             terminal,
@@ -4358,8 +4368,22 @@ impl Connection<'_> {
                         }
                     }
                 }
+                #[cfg(all(windows, feature = "flutter"))]
+                Some(message::Union::Microphone(msg)) => {
+                    let allowed = self.microphone_allowed();
+                    let busy = self.voice_calling || self.voice_call_request_timestamp.is_some();
+                    if let Some(reply) = self.microphone.receive(msg, allowed, busy).await {
+                        self.send(reply).await;
+                    }
+                }
                 Some(message::Union::VoiceCallRequest(request)) => {
                     if request.is_connect {
+                        #[cfg(all(windows, feature = "flutter"))]
+                        if self.microphone.on() {
+                            self.send(new_voice_call_response(request.req_timestamp, false))
+                                .await;
+                            return true;
+                        }
                         self.voice_call_request_timestamp = Some(
                             NonZeroI64::new(request.req_timestamp)
                                 .unwrap_or(NonZeroI64::new(get_time()).unwrap()),
@@ -5157,6 +5181,27 @@ impl Connection<'_> {
         }
     }
 
+    #[cfg(all(windows, feature = "flutter"))]
+    fn microphone_allowed(&self) -> bool {
+        self.is_authed_remote_conn()
+            && self.stream.is_secured()
+            && self.audio
+            && Config::get_option(keys::OPTION_ALLOW_MICROPHONE_REDIRECTION) == "Y"
+            // Never feed redirected audio back into desktop audio subscribers.
+            && !matches!(super::audio_service::get_audio_input().as_str(),
+                crate::microphone::CABLE_CAPTURE | crate::microphone::NATIVE_MIC | crate::microphone::NATIVE_MIX)
+    }
+
+    #[cfg(all(windows, feature = "flutter"))]
+    async fn check_microphone(&mut self) {
+        if self.microphone.on() {
+            let allowed = self.microphone_allowed();
+            if let Some(stop) = self.microphone.check(allowed) {
+                self.send(stop).await;
+            }
+        }
+    }
+
     pub async fn handle_voice_call(&mut self, accepted: bool) {
         if let Some(ts) = self.voice_call_request_timestamp.take() {
             let msg = new_voice_call_response(ts.get(), accepted);
@@ -5186,6 +5231,7 @@ impl Connection<'_> {
     }
 
     pub async fn close_voice_call(&mut self) {
+        self.voice_call_request_timestamp = None;
         crate::audio_service::set_voice_call_input_device(None, true);
         // Notify the connection manager that the voice call has been closed.
         self.send_to_cm(Data::CloseVoiceCall("".to_owned()));
@@ -5659,6 +5705,10 @@ impl Connection<'_> {
             return;
         }
         self.closed = true;
+        #[cfg(all(windows, feature = "flutter"))]
+        {
+            self.microphone = Default::default();
+        }
         #[cfg(windows)]
         self.privacy_preparation.take();
         // If voice A,B -> C, and A,B has voice call
@@ -6560,6 +6610,7 @@ impl Connection<'_> {
         match msg.union.as_ref() {
             Some(message::Union::MouseEvent(_)) => "mouse_event",
             Some(message::Union::AudioFrame(_)) => "audio_frame",
+            Some(message::Union::Microphone(_)) => "microphone",
             Some(message::Union::PointerDeviceEvent(_)) => "pointer_device_event",
             Some(message::Union::KeyEvent(_)) => "key_event",
             Some(message::Union::Clipboard(_)) => "clipboard",
@@ -8111,6 +8162,26 @@ mod test {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn session_scope_restricts_microphone_to_remote_desktop() {
+        let mic = msg(|m| m.set_microphone(Default::default()));
+        for scope in [
+            AuthConnType::FileTransfer,
+            AuthConnType::PortForward,
+            AuthConnType::ViewCamera,
+            AuthConnType::Terminal,
+        ] {
+            assert_eq!(
+                Connection::authorized_message_scope_violation(scope, &mic),
+                Some("microphone")
+            );
+        }
+        assert_eq!(
+            Connection::authorized_message_scope_violation(AuthConnType::Remote, &mic),
+            None
+        );
     }
 
     #[test]

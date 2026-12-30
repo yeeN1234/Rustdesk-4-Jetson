@@ -78,6 +78,8 @@ pub struct Remote<T: InvokeUiSession> {
     sender: mpsc::UnboundedSender<Data>,
     // Stop sending local audio to remote client.
     stop_voice_call_sender: Option<std::sync::mpsc::Sender<()>>,
+    #[cfg(all(windows, feature = "flutter"))]
+    microphone: crate::microphone::Controller,
     voice_call_request_timestamp: Option<NonZeroI64>,
     read_jobs: Vec<fs::TransferJob>,
     write_jobs: Vec<fs::TransferJob>,
@@ -148,6 +150,8 @@ impl<T: InvokeUiSession> Remote<T> {
             data_count: Arc::new(AtomicUsize::new(0)),
             video_format: CodecFormat::Unknown,
             stop_voice_call_sender: None,
+            #[cfg(all(windows, feature = "flutter"))]
+            microphone: Default::default(),
             voice_call_request_timestamp: None,
             elevation_requested: false,
             peer_info: Default::default(),
@@ -391,6 +395,11 @@ impl<T: InvokeUiSession> Remote<T> {
                                 continue;
                             }
                             fps_instant = Instant::now();
+                            #[cfg(all(windows, feature = "flutter"))]
+                            if self.microphone.expired() {
+                                let update = self.microphone.stop("failed");
+                                self.update_microphone(update, &mut peer).await;
+                            }
                             let mut speed = self.data_count.swap(0, Ordering::Relaxed);
                             speed = speed * 1000 / elapsed as usize;
                             let speed = format!("{:.2}kB/s", speed as f32 / 1024 as f32);
@@ -426,6 +435,12 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 log::debug!("Exit io_loop of id={}", self.handler.get_id());
+                #[cfg(all(windows, feature = "flutter"))]
+                if self.microphone.on() {
+                    self.microphone.stop("off");
+                    self.handler.lc.write().unwrap().microphone_input = None;
+                    self.handler.on_microphone_redirection("off", "");
+                }
                 // Stop client audio server.
                 if let Some(s) = self.stop_voice_call_sender.take() {
                     s.send(()).ok();
@@ -577,6 +592,8 @@ impl<T: InvokeUiSession> Remote<T> {
     }
 
     fn stop_voice_call(&mut self) {
+        // A cancelled request must not keep redirection busy or accept a late reply.
+        self.voice_call_request_timestamp = None;
         let voice_call_sender = std::mem::replace(&mut self.stop_voice_call_sender, None);
         if let Some(stopper) = voice_call_sender {
             let _ = stopper.send(());
@@ -754,9 +771,50 @@ impl<T: InvokeUiSession> Remote<T> {
         });
     }
 
+    #[cfg(all(windows, feature = "flutter"))]
+    async fn update_microphone(&mut self, update: crate::microphone::Update, peer: &mut Stream) {
+        if let Some(state) = update.state {
+            self.handler.lc.write().unwrap().microphone_input =
+                self.microphone.on().then(|| update.input.clone());
+            self.handler.on_microphone_redirection(state, &update.input);
+        }
+        if let Some(msg) = update.send {
+            if let Err(e) = peer.send(&msg).await {
+                log::trace!("Microphone transport stopped: {e}");
+                self.microphone.stop("failed");
+                self.handler.lc.write().unwrap().microphone_input = None;
+                self.handler.on_microphone_redirection("failed", "");
+            }
+        }
+    }
+
     async fn handle_msg_from_ui(&mut self, data: Data, peer: &mut Stream) -> bool {
         match data {
+            #[cfg(all(windows, feature = "flutter"))]
+            Data::Microphone(event) => {
+                let allowed = !matches!(event, crate::microphone::Event::Toggle(_) | crate::microphone::Event::StartMix(_))
+                    || (self.is_connected
+                        && peer.is_secured()
+                        && self.handler.is_default()
+                        && self
+                            .handler
+                            .lc
+                            .read()
+                            .unwrap()
+                            .features
+                            .as_ref()
+                            .is_some_and(|f| f.microphone_redirection));
+                let busy = self.stop_voice_call_sender.is_some()
+                    || self.voice_call_request_timestamp.is_some();
+                let update = self.microphone.event(event, allowed, busy);
+                self.update_microphone(update, peer).await;
+            }
             Data::Close => {
+                #[cfg(all(windows, feature = "flutter"))]
+                if self.microphone.on() {
+                    let update = self.microphone.stop("off");
+                    self.update_microphone(update, peer).await;
+                }
                 self.send_close_reason(peer, "").await;
                 if peer.is_webrtc() {
                     // Reconnect starts the next round without waiting for this one, and that
@@ -1363,6 +1421,12 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.elevation_requested = true;
             }
             Data::NewVoiceCall => {
+                #[cfg(all(windows, feature = "flutter"))]
+                if self.microphone.on() {
+                    self.handler
+                        .on_voice_call_closed("Stop microphone redirection first.");
+                    return true;
+                }
                 let msg = new_voice_call_request(true);
                 // Save the voice call request timestamp for the further validation.
                 self.voice_call_request_timestamp = Some(
@@ -1722,6 +1786,11 @@ impl<T: InvokeUiSession> Remote<T> {
     async fn handle_msg_from_peer(&mut self, data: &[u8], peer: &mut Stream) -> bool {
         if let Ok(msg_in) = Message::parse_from_bytes(&data) {
             match msg_in.union {
+                #[cfg(all(windows, feature = "flutter"))]
+                Some(message::Union::Microphone(reply)) => {
+                    let update = self.microphone.reply(reply, &self.sender);
+                    self.update_microphone(update, peer).await;
+                }
                 Some(message::Union::VideoFrame(vf)) => {
                     if !self.first_frame {
                         self.first_frame = true;
@@ -2320,6 +2389,11 @@ impl<T: InvokeUiSession> Remote<T> {
                                 self.handler.set_permission("clipboard", p.enabled);
                             }
                             Ok(Permission::Audio) => {
+                                #[cfg(all(windows, feature = "flutter"))]
+                                if !p.enabled && self.microphone.on() {
+                                    let update = self.microphone.stop("denied");
+                                    self.update_microphone(update, peer).await;
+                                }
                                 self.handler.set_permission("audio", p.enabled);
                             }
                             Ok(Permission::File) => {
@@ -2570,8 +2644,10 @@ impl<T: InvokeUiSession> Remote<T> {
                         // TODO: maybe we will do a voice call from the peer in the future.
                     } else {
                         log::debug!("The remote has requested to close the voice call");
-                        if let Some(sender) = self.stop_voice_call_sender.take() {
-                            allow_err!(sender.send(()));
+                        if self.stop_voice_call_sender.is_some()
+                            || self.voice_call_request_timestamp.is_some()
+                        {
+                            self.stop_voice_call();
                             self.handler.on_voice_call_closed("");
                         }
                     }
@@ -3212,6 +3288,77 @@ mod tests {
 
     async fn arrives(far: &mut Stream) -> bool {
         matches!(hbb_common::timeout(300, far.next()).await, Ok(Some(Ok(_))))
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn microphone_toggle_requires_support_and_stops_before_a_late_reply() {
+        use crate::microphone::{Event, Target};
+        use base::{
+            config::keys::OPTION_MICROPHONE_REDIRECTION, message_proto::microphone::Action,
+        };
+
+        let (mut remote, mut peer, mut far) = remote_and_peer().await;
+        let toggle = || Data::Microphone(Event::Toggle(String::new()));
+        remote.is_connected = true;
+        remote.handler.lc.write().unwrap().features = Some(Features {
+            microphone_redirection: true,
+            ..Default::default()
+        });
+        remote.handle_msg_from_ui(toggle(), &mut peer).await;
+        assert!(!arrives(&mut far).await, "insecure connection");
+        remote.handler.lc.write().unwrap().features = None;
+        let key = hbb_common::sodiumoxide::crypto::secretbox::gen_key();
+        peer.set_key(key.clone());
+        far.set_key(key);
+        remote.handle_msg_from_ui(toggle(), &mut peer).await;
+        assert!(!arrives(&mut far).await);
+        remote.handler.lc.write().unwrap().features = Some(Features {
+            microphone_redirection: true,
+            ..Default::default()
+        });
+        remote.voice_call_request_timestamp = NonZeroI64::new(1);
+        remote.handle_msg_from_ui(toggle(), &mut peer).await;
+        assert!(!arrives(&mut far).await, "voice call is pending");
+        remote.stop_voice_call();
+        remote.handle_msg_from_ui(toggle(), &mut peer).await;
+        assert!(remote
+            .handler
+            .get_toggle_option(OPTION_MICROPHONE_REDIRECTION.into()));
+        let bytes = hbb_common::timeout(1000, far.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let mut open = Message::parse_from_bytes(&bytes).unwrap().take_microphone();
+        assert_eq!(open.action.enum_value().unwrap(), Action::OPEN);
+        let mut target = Target::default();
+        let denied = target.receive(open.clone(), false, false).await.unwrap();
+        assert_eq!(
+            denied.microphone().action.enum_value().unwrap(),
+            Action::DENIED
+        );
+        let busy = target.receive(open.clone(), true, true).await.unwrap();
+        assert_eq!(busy.microphone().action.enum_value().unwrap(), Action::BUSY);
+        remote.handle_msg_from_ui(toggle(), &mut peer).await;
+        let bytes = hbb_common::timeout(1000, far.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let close = Message::parse_from_bytes(&bytes).unwrap().take_microphone();
+        assert_eq!(close.action.enum_value().unwrap(), Action::CLOSE);
+        assert_eq!(close.stream_id, open.stream_id);
+        open.action = Action::READY.into();
+        let mut stale = Message::new();
+        stale.set_microphone(open);
+        remote
+            .handle_msg_from_peer(&stale.write_to_bytes().unwrap(), &mut peer)
+            .await;
+        assert!(!remote
+            .handler
+            .get_toggle_option(OPTION_MICROPHONE_REDIRECTION.into()));
+        assert!(!arrives(&mut far).await);
     }
 
     fn clipboard() -> Data {

@@ -268,6 +268,16 @@ pub fn session_get_toggle_option_sync(session_id: SessionID, arg: String) -> Syn
 
 pub fn session_get_option(session_id: SessionID, arg: String) -> Option<String> {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        // Asynchronous Flutter worker only. Enumerating endpoints must not run
+        // on the synchronous UI or the Tokio session event loop.
+        #[cfg(windows)]
+        if arg == "microphone-redirection-inputs" {
+            return crate::microphone::inputs_json().ok();
+        }
+        #[cfg(windows)]
+        if arg == "microphone-redirection-apps" {
+            return crate::microphone::applications_json().ok();
+        }
         Some(session.get_option(arg))
     } else {
         None
@@ -1013,6 +1023,12 @@ pub fn main_get_http_status(url: String) -> Option<String> {
 }
 
 pub fn main_get_option(key: String) -> String {
+    #[cfg(windows)]
+    if key == "native-microphone-available" {
+        let show = get_option(keys::OPTION_NATIVE_MICROPHONE.to_owned()) == "Y"
+            || crate::microphone::native_available().is_ok();
+        return if show { "Y" } else { "N" }.to_string();
+    }
     get_option(key)
 }
 
@@ -3029,6 +3045,13 @@ pub fn main_set_common(_key: String, _value: String) {
 
 pub fn session_set_common(session_id: SessionID, key: String, value: String) {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
+        #[cfg(windows)]
+        if key == "microphone-redirection-start-mix" {
+            if let Some(mix) = crate::microphone::Mix::parse(&value) {
+                s.start_mic_mix(mix);
+            }
+            return;
+        }
         if key == "continue-insecure-connection"
         {
             s.continue_insecure_connection(value == "Y");
@@ -3051,6 +3074,10 @@ pub fn session_get_common(
     #[allow(unused_variables)] param: String,
 ) -> Option<String> {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
+        #[cfg(windows)]
+        if key == "microphone-redirection-active-input" {
+            return s.lc.read().unwrap().microphone_input.clone();
+        }
         let v = if key == "is_screenshot_supported" {
             s.is_screenshot_supported().to_string()
         } else if key == "login_method" {

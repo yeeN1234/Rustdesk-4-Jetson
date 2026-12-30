@@ -902,6 +902,8 @@ impl InvokeUiSession for FlutterHandler {
         let mut features: HashMap<&str, bool> = Default::default();
         for ref f in pi.features.iter() {
             features.insert("privacy_mode", f.privacy_mode);
+            #[cfg(windows)]
+            features.insert("microphone_redirection", f.microphone_redirection);
         }
         // compatible with 1.1.9
         if get_version_number(&pi.version) < get_version_number("1.2.0") {
@@ -1090,6 +1092,11 @@ impl InvokeUiSession for FlutterHandler {
 
     fn on_voice_call_started(&self) {
         self.push_event::<&str>("on_voice_call_started", &[], &[]);
+    }
+
+    #[cfg(windows)]
+    fn on_microphone_redirection(&self, state: &str, input: &str) {
+        self.push_event("microphone_redirection", &[("state", state), ("input", input)], &[]);
     }
 
     fn on_voice_call_closed(&self, reason: &str) {

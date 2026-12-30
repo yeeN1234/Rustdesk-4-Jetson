@@ -8,6 +8,15 @@ fn build_windows() {
         println!("cargo:rerun-if-changed=flutter/windows/runner/service_control.h");
     }
     build.file(file).file(file2).compile("windows");
+    if cfg!(feature = "flutter") {
+        let audio = "src/microphone/wasapi.cc";
+        cc::Build::new()
+            .cpp(true)
+            .std("c++17")
+            .file(audio)
+            .compile("mic_wasapi");
+        println!("cargo:rerun-if-changed={audio}");
+    }
     println!("cargo:rustc-link-lib=WtsApi32");
     println!("cargo:rerun-if-changed={}", file);
     println!("cargo:rerun-if-changed={}", file2);

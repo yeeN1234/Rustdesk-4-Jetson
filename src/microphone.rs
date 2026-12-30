@@ -1,0 +1,535 @@
+//! Microphone redirection never uses the desktop playback or voice-call device.
+mod audio;
+pub(crate) use audio::{applications_json, inputs_json, native_available};
+
+use crate::client::Data;
+use base::message_proto::{microphone::Action, Message, Microphone};
+use hbb_common::{
+    log, rand,
+    tokio::{
+        sync::{mpsc::UnboundedSender, oneshot, OwnedSemaphorePermit, Semaphore},
+        time::timeout,
+    },
+};
+use std::{
+    sync::{mpsc, Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+
+const START_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_AGE: Duration = Duration::from_millis(60);
+const PACKETS: usize = 6;
+pub(crate) const CABLE_CAPTURE: &str = "CABLE Output (VB-Audio Virtual Cable)";
+pub(crate) const NATIVE_MIC: &str = "RustDesk Microphone (RustDesk Audio)";
+pub(crate) const NATIVE_MIX: &str = "RustDesk Mix Input (RustDesk Audio)";
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mix {
+    pub(crate) primary: String,
+    source: String,
+    percent: u8,
+}
+
+impl Mix {
+    pub(crate) fn parse(json: &str) -> Option<Self> {
+        let mix: Self = serde_json::from_str(json).ok()?;
+        let key = mix.source.strip_prefix("app:").unwrap_or(&mix.source);
+        (mix.primary.len() == 64
+            && mix.primary.bytes().all(|b| b.is_ascii_hexdigit())
+            && mix.primary != mix.source
+            && key.len() == 64
+            && key.bytes().all(|b| b.is_ascii_hexdigit())
+            && (1..=100).contains(&mix.percent))
+        .then_some(mix)
+    }
+}
+
+#[derive(Clone)]
+pub struct Packet {
+    at: Instant,
+    sequence: u64,
+    opus: Vec<u8>,
+}
+
+fn message(id: u64, action: Action, opus: Vec<u8>) -> Message {
+    let mut msg = Message::new();
+    msg.set_microphone(Microphone {
+        action: action.into(),
+        stream_id: id,
+        opus: opus.into(),
+        ..Default::default()
+    });
+    msg
+}
+
+fn control(id: u64, action: Action) -> Message {
+    message(id, action, Vec::new())
+}
+
+#[derive(Clone)]
+pub enum Event {
+    Toggle(String),
+    StartMix(Mix),
+    Started(u64, String),
+    InputUnavailable(u64),
+    Failed(u64),
+    // The shared UI channel is unbounded. Hold one slot until the IO loop takes this packet.
+    Packet(u64, Packet, Arc<OwnedSemaphorePermit>),
+}
+
+struct Uplink {
+    id: u64,
+    input: String,
+    mix: Option<Mix>,
+    requested: Instant,
+    stop: Option<mpsc::Sender<()>>,
+    active: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Controller(Option<Uplink>);
+
+#[derive(Default)]
+pub(crate) struct Update {
+    pub state: Option<&'static str>,
+    pub input: String,
+    pub send: Option<Message>,
+}
+
+impl Update {
+    fn state(state: &'static str) -> Self {
+        Self {
+            state: Some(state),
+            ..Self::default()
+        }
+    }
+}
+
+impl Controller {
+    pub fn on(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn expired(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|s| !s.active && s.requested.elapsed() >= START_TIMEOUT)
+    }
+
+    pub fn stop(&mut self, state: &'static str) -> Update {
+        Update {
+            state: Some(state),
+            send: self.0.take().map(|s| control(s.id, Action::CLOSE)),
+            ..Update::default()
+        }
+    }
+
+    pub fn event(&mut self, event: Event, allowed: bool, busy: bool) -> Update {
+        if matches!(event, Event::Toggle(_) | Event::StartMix(_)) {
+            let (input, mix) = match event {
+                Event::Toggle(input) => (input, None),
+                Event::StartMix(mix) if !self.on() => (mix.primary.clone(), Some(mix)),
+                _ => return Update::default(),
+            };
+            if self.on() {
+                return self.stop("off");
+            }
+            if !allowed || busy {
+                return Update::state(if busy { "busy" } else { "unavailable" });
+            }
+            let id = rand::random::<u64>().max(1);
+            let mut open = control(id, Action::OPEN);
+            open.mut_microphone().short_frames = mix.is_none();
+            open.mut_microphone().mixed = mix.is_some();
+            self.0 = Some(Uplink {
+                id,
+                input,
+                mix,
+                requested: Instant::now(),
+                stop: None,
+                active: false,
+            });
+            return Update {
+                state: Some("starting"),
+                send: Some(open),
+                ..Update::default()
+            };
+        }
+        let Some(stream) = &mut self.0 else {
+            return Update::default();
+        };
+        match event {
+            Event::Started(id, input) if id == stream.id => {
+                stream.active = true;
+                Update {
+                    input,
+                    ..Update::state("active")
+                }
+            }
+            Event::InputUnavailable(id) if id == stream.id => self.stop("input_unavailable"),
+            Event::Failed(id) if id == stream.id => self.stop("failed"),
+            Event::Packet(id, packet, _permit)
+                if id == stream.id && stream.active && packet.at.elapsed() <= MAX_AGE =>
+            {
+                let mut msg = message(id, Action::AUDIO, packet.opus);
+                msg.mut_microphone().sequence = packet.sequence;
+                Update {
+                    send: Some(msg),
+                    ..Update::default()
+                }
+            }
+            _ => Update::default(),
+        }
+    }
+
+    pub fn reply(&mut self, reply: Microphone, tx: &UnboundedSender<Data>) -> Update {
+        let Some(stream) = &mut self.0 else {
+            return Update::default();
+        };
+        let id = stream.id;
+        if reply.stream_id != id || !reply.opus.is_empty() {
+            return Update::default();
+        }
+        let state = match reply.action.enum_value_or_default() {
+            Action::READY if stream.stop.is_none() => {
+                let (stop, rx) = mpsc::channel();
+                let tx = tx.clone();
+                let selected = std::mem::take(&mut stream.input);
+                let mix = stream.mix.take();
+                let fast = reply.short_frames && mix.is_none();
+                let worker = thread::Builder::new()
+                    .name("mic-input".into())
+                    .spawn(move || {
+                        if rx.try_recv() != Err(mpsc::TryRecvError::Empty) {
+                            return;
+                        }
+                        let slots = Arc::new(Semaphore::new(PACKETS));
+                        let out = tx.clone();
+                        let capture = audio::capture(&selected, mix, fast, move |packet| {
+                            if let Ok(permit) = slots.clone().try_acquire_owned() {
+                                let event = Event::Packet(id, packet, Arc::new(permit));
+                                let _ = out.send(Data::Microphone(event));
+                            }
+                        });
+                        match capture {
+                            Ok((input, name)) => {
+                                if tx.send(Data::Microphone(Event::Started(id, name))).is_err() {
+                                    return;
+                                }
+                                while !input.failed() {
+                                    if !matches!(
+                                        rx.recv_timeout(Duration::from_millis(100)),
+                                        Err(mpsc::RecvTimeoutError::Timeout)
+                                    ) {
+                                        return;
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                log::trace!("Microphone input unavailable: {err}");
+                                let _ = tx.send(Data::Microphone(Event::InputUnavailable(id)));
+                                return;
+                            }
+                        }
+                        let _ = tx.send(Data::Microphone(Event::Failed(id)));
+                    });
+                if let Err(err) = worker {
+                    log::trace!("Microphone worker unavailable: {err}");
+                    return self.stop("failed");
+                }
+                stream.stop = Some(stop);
+                return Update::default();
+            }
+            Action::CLOSE => "off",
+            Action::DENIED => "denied",
+            Action::BUSY => "busy",
+            Action::UNAVAILABLE => "unavailable",
+            Action::FAILED => "failed",
+            _ => return Update::default(),
+        };
+        self.0 = None;
+        Update::state(state)
+    }
+}
+
+struct Downlink {
+    id: u64,
+    send: mpsc::SyncSender<Packet>,
+    _live: Arc<()>,
+    worker: thread::JoinHandle<()>,
+}
+
+#[derive(Default)]
+pub(crate) struct Target(Option<Downlink>);
+
+impl Target {
+    pub fn on(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn check(&mut self, allowed: bool) -> Option<Message> {
+        let stream = self.0.as_ref()?;
+        if allowed && !stream.worker.is_finished() {
+            return None;
+        }
+        let action = if allowed {
+            Action::FAILED
+        } else {
+            Action::DENIED
+        };
+        self.0.take().map(|s| control(s.id, action))
+    }
+
+    pub async fn receive(&mut self, msg: Microphone, allowed: bool, busy: bool) -> Option<Message> {
+        let id = msg.stream_id;
+        if id == 0 {
+            return None;
+        }
+        let action = msg.action.enum_value_or_default();
+        if action == Action::OPEN && msg.opus.is_empty() {
+            let (response, fast) = if !allowed {
+                (Action::DENIED, false)
+            } else if busy || self.on() {
+                (Action::BUSY, false)
+            } else {
+                self.open(id, msg.short_frames && !msg.mixed, msg.mixed)
+                    .await
+            };
+            let mut response = control(id, response);
+            response.mut_microphone().short_frames = fast;
+            return Some(response);
+        }
+        if self.0.as_ref()?.id != id {
+            return None;
+        }
+        if action == Action::CLOSE {
+            self.0 = None;
+            return None;
+        }
+        if let Some(stop) = self.check(allowed) {
+            return Some(stop);
+        }
+        if action != Action::AUDIO || !(1..=1275).contains(&msg.opus.len()) {
+            return None;
+        }
+        let stream = self.0.as_ref()?;
+        if let Err(mpsc::TrySendError::Disconnected(_)) = stream.send.try_send(Packet {
+            at: Instant::now(),
+            sequence: msg.sequence,
+            opus: msg.opus.to_vec(),
+        }) {
+            self.0 = None;
+            return Some(control(id, Action::FAILED));
+        }
+        None
+    }
+
+    async fn open(&mut self, id: u64, short: bool, mixed: bool) -> (Action, bool) {
+        static OWNER: Mutex<()> = Mutex::new(());
+        let (ready, result) = oneshot::channel();
+        let (send, rx) = mpsc::sync_channel::<Packet>(PACKETS);
+        let live = Arc::new(());
+        let current = Arc::downgrade(&live);
+        let worker = thread::Builder::new()
+            .name("mic-output".into())
+            .spawn(move || {
+                let Ok(_owner) = OWNER.try_lock() else {
+                    let _ = ready.send((Action::BUSY, false));
+                    return;
+                };
+                let mut output = match audio::playback_for(short, mixed) {
+                    Ok(Some(output)) => output,
+                    Ok(None) => {
+                        let _ = ready.send((Action::BUSY, false));
+                        return;
+                    }
+                    Err(e) => {
+                        log::trace!("Virtual microphone unavailable: {e}");
+                        let _ = ready.send((Action::UNAVAILABLE, false));
+                        return;
+                    }
+                };
+                if ready.send((Action::READY, output.fast())).is_err() {
+                    return;
+                }
+                while let Ok(packet) = rx.recv_timeout(START_TIMEOUT) {
+                    if current.upgrade().is_none() || output.failed() {
+                        break;
+                    }
+                    if packet.at.elapsed() <= MAX_AGE {
+                        if let Err(e) = output.push(&packet) {
+                            log::trace!("Virtual microphone frame rejected: {e}");
+                            break;
+                        }
+                    }
+                }
+            });
+        let worker = match worker {
+            Ok(worker) => worker,
+            Err(e) => {
+                log::trace!("Virtual microphone worker unavailable: {e}");
+                return (Action::FAILED, false);
+            }
+        };
+        match timeout(START_TIMEOUT, result).await {
+            Ok(Ok((Action::READY, fast))) => {
+                self.0 = Some(Downlink {
+                    id,
+                    send,
+                    _live: live,
+                    worker,
+                });
+                (Action::READY, fast)
+            }
+            Ok(Ok(action)) => action,
+            _ => (Action::FAILED, false),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbb_common::tokio;
+
+    #[test]
+    fn mix_requires_two_explicit_sources_and_never_sends_their_identity() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let request = |primary: &str, source: &str, gain: u8| {
+            Mix::parse(&format!(
+                r#"{{"primary":"{primary}","source":"{source}","percent":{gain}}}"#
+            ))
+        };
+        assert!(request("", &b, 50).is_none());
+        assert!(request(&a, &a, 50).is_none());
+        assert!(request(&a, "app:desktop", 50).is_none());
+        assert!(request(&a, &b, 101).is_none());
+        assert!(request(&a, &b, 0).is_none());
+        assert!(request(&a, &b, 100).is_some());
+        let mix = request(&a, &format!("app:{b}"), 35).unwrap();
+        let mut controller = Controller::default();
+        assert!(controller
+            .event(Event::StartMix(mix.clone()), false, false)
+            .send
+            .is_none());
+        assert!(!controller.on());
+        let reply = controller.event(Event::StartMix(mix.clone()), true, false);
+        let mut open = reply.send.unwrap();
+        let request = open.take_microphone();
+        assert_eq!(
+            request,
+            Microphone {
+                stream_id: request.stream_id,
+                action: Action::OPEN.into(),
+                mixed: true,
+                ..Default::default()
+            }
+        );
+        assert!(controller
+            .event(Event::StartMix(mix), true, false)
+            .send
+            .is_none());
+        assert!(controller.on());
+        controller.stop("off");
+        let voice = controller
+            .event(Event::Toggle(a), true, false)
+            .send
+            .unwrap();
+        assert!(!voice.microphone().mixed);
+    }
+
+    #[test]
+    fn missing_input_closes_stream_and_late_events_do_not_reopen_it() {
+        let mut ctl = Controller::default();
+        let open = ctl
+            .event(Event::Toggle("usb".into()), true, false)
+            .send
+            .unwrap();
+        let id = open.microphone().stream_id;
+        assert_eq!(ctl.0.as_ref().unwrap().input, "usb");
+        assert!(open.microphone().short_frames);
+        assert!(!open.microphone().mixed);
+        assert!(open.microphone().opus.is_empty());
+        let result = ctl.event(Event::InputUnavailable(id), true, false);
+        assert_eq!(result.state, Some("input_unavailable"));
+        assert_eq!(result.send, Some(control(id, Action::CLOSE)));
+        assert!(!ctl.on());
+        assert!(ctl
+            .event(Event::Started(id, "USB".into()), true, false)
+            .state
+            .is_none());
+        assert!(!ctl.on());
+    }
+
+    #[test]
+    fn only_current_live_packets_are_sent_and_slots_are_released() {
+        let mut controller = Controller::default();
+        let open = controller
+            .event(Event::Toggle("chosen".into()), true, false)
+            .send
+            .unwrap();
+        let id = open.microphone().stream_id;
+        let slots = Arc::new(Semaphore::new(1));
+        let frame = |id, at| {
+            let slot = slots.clone().try_acquire_owned().unwrap();
+            Event::Packet(
+                id,
+                Packet {
+                    at,
+                    sequence: 8,
+                    opus: vec![1],
+                },
+                Arc::new(slot),
+            )
+        };
+        let mut event = |e| controller.event(e, true, false);
+        assert!(event(frame(id, Instant::now())).send.is_none());
+        let active = event(Event::Started(id, "USB mic".into()));
+        assert_eq!(active.state, Some("active"));
+        assert_eq!(active.input, "USB mic");
+        assert!(event(frame(id ^ 1, Instant::now())).send.is_none());
+        assert!(event(frame(id, Instant::now() - MAX_AGE * 2))
+            .send
+            .is_none());
+        let msg = event(frame(id, Instant::now())).send.unwrap();
+        assert_eq!(msg.microphone().action.enum_value(), Ok(Action::AUDIO));
+        assert_eq!(msg.microphone().stream_id, id);
+        assert_eq!(msg.microphone().sequence, 8);
+        assert_eq!(event(Event::Toggle(String::new())).state, Some("off"));
+        assert!(event(frame(id, Instant::now())).send.is_none());
+        assert_eq!(slots.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn revoke_drops_the_sink_and_rejects_further_packets() {
+        let (send, rx) = mpsc::sync_channel(1);
+        let (finish, wait) = mpsc::channel::<()>();
+        let mut target = Target(Some(Downlink {
+            id: 1,
+            send,
+            _live: Arc::new(()),
+            worker: thread::spawn(move || {
+                let _ = wait.recv();
+            }),
+        }));
+        let frame = |id, len| message(id, Action::AUDIO, vec![1; len]).take_microphone();
+        for invalid in [frame(2, 10), frame(1, 0), frame(1, 1276)] {
+            assert!(target.receive(invalid, true, false).await.is_none());
+            assert!(rx.try_recv().is_err());
+        }
+        assert!(target.receive(frame(1, 10), true, false).await.is_none());
+        assert_eq!(rx.try_recv().unwrap().opus, vec![1; 10]);
+        let reply = target.receive(frame(1, 10), false, false).await.unwrap();
+        assert_eq!(reply.microphone().action.enum_value(), Ok(Action::DENIED));
+        assert!(!target.on());
+        assert!(target.receive(frame(1, 10), true, false).await.is_none());
+        assert!(matches!(
+            rx.try_recv(),
+            Err(mpsc::TryRecvError::Disconnected)
+        ));
+        drop(finish);
+    }
+}

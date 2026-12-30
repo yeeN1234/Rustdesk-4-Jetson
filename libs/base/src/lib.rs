@@ -1,6 +1,7 @@
 pub mod config;
 pub mod fs;
 pub mod keyboard;
+pub mod mic_audio;
 pub mod platform;
 pub mod protos;
 

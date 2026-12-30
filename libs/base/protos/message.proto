@@ -104,6 +104,7 @@ message Features {
   bool privacy_mode = 1;
   bool terminal = 2;
   bool port_forward_mux = 3;
+  bool microphone_redirection = 4;
 }
 
 message CodecAbility {
@@ -1002,6 +1003,29 @@ message PortForwardChannel {
   }
 }
 
+// Independent of voice calls. Only the controller opens and sends audio.
+message Microphone {
+  enum Action {
+    UNKNOWN = 0;
+    OPEN = 1;
+    READY = 2;
+    AUDIO = 3; // One 10 ms (or negotiated 5 ms), mono, 48 kHz Opus packet.
+    CLOSE = 4;
+    DENIED = 5;
+    BUSY = 6;
+    UNAVAILABLE = 7;
+    FAILED = 8;
+  }
+  Action action = 1;
+  uint64 stream_id = 2;
+  bytes opus = 3;
+  // Optional additions. An older peer ignores OPEN flags and never
+  // advertises a short-frame READY, so the wire format stays 10 ms.
+  bool short_frames = 4;
+  bool mixed = 5;
+  uint64 sequence = 6; // AUDIO only. Starts at 1. Zero for legacy peers.
+}
+
 message Message {
   oneof union {
     SignedId signed_id = 3;
@@ -1037,5 +1061,6 @@ message Message {
     PortForwardChannel port_forward_channel = 33;
     // Auto Login: the peer types the password only if it is at its logon or lock screen.
     OSLogin os_login = 34;
+    Microphone microphone = 35;
   }
 }

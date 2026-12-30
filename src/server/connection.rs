@@ -823,9 +823,14 @@ impl Connection<'_> {
         }
 
         let mut manual_disconnect = false;
+        let interactive = base::latency::enabled();
+        let mut feedback = base::latency::Burst::default();
         loop {
+            // Keep the existing control handler (including StopService and permission
+            // checks) and video FIFO. Never pull SwitchDisplay ahead of its frames.
+            let prefer_feedback = interactive && conn.is_authed_remote_conn()
+                && feedback.prefer(!rx.is_empty() && !rx_video.is_empty());
             tokio::select! {
-                // biased; // video has higher priority // causing test_delay_timer failed while transferring big file
 
                 // Both end an unauthorized connection at once, not on the next timer tick:
                 // told to go to make room, or past the grace for its authorization. Neither
@@ -1200,7 +1205,7 @@ impl Connection<'_> {
                         break;
                     }
                 }
-                Some((instant, value)) = rx_video.recv() => {
+                Some((instant, value)) = rx_video.recv(), if !prefer_feedback => {
                     if !conn.video_ack_required {
                         if let Some(message::Union::VideoFrame(vf)) = &value.union {
                             video_service::notify_video_frame_fetched(vf.display as usize, id, Some(instant.into()));

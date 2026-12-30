@@ -46,6 +46,7 @@ dpkg-deb --raw-extract "$deb" actual
 grep -Fxq 'Description: RustDesk Nexus for Jetson' actual/DEBIAN/control
 grep -Fxq ' Unofficial community fork based on RustDesk 1.5.5.' actual/DEBIAN/control
 grep -Fxq "RustDesk Nexus for Jetson ($version)" actual/usr/share/doc/rustdesk/README.jetson
+grep -Fq 'RUSTDESK_LOW_LATENCY=0' actual/usr/share/doc/rustdesk/README.jetson
 grep -Fxq 'Description=RustDesk Nexus' "actual/$unit"
 grep -Fxq 'ExecStart=/usr/bin/rustdesk --service' "actual/$unit"
 for launcher in "$desktop" "$link"; do

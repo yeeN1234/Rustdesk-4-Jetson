@@ -122,6 +122,7 @@ Runtime switches (environment of the rustdesk service):
   RUSTDESK_JETSON_VP8=0       VP8 uses libvpx instead of the hardware encoder
   RUSTDESK_JETSON_H26X=0      do not offer H.264 / H.265
   RUSTDESK_MOUSE_COALESCE=0   do not coalesce queued mouse moves
+  RUSTDESK_LOW_LATENCY=0      use legacy desktop feedback, FPS and presentation scheduling
   RUSTDESK_JETSON_CLOCKS=0    do not raise the encoder clocks while encoding (Orin NX)
   RUSTDESK_X11_NO_FLIP=0      leave OpenGL flipping on while the screen is captured
   RUSTDESK_X11_REPAINT_NUDGE=0

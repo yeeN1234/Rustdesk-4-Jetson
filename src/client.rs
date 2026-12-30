@@ -4018,6 +4018,9 @@ pub fn start_video_thread<F, T>(
         sync_cpu_usage();
         get_hwcodec_config();
         let mut video_handler = None;
+        let pace_ui = base::latency::enabled()
+            && session.lc.read().unwrap().conn_type == ConnType::DEFAULT_CONN;
+        let mut presentation = base::presentation::Presentation::default();
         let mut count = 0;
         let mut duration = std::time::Duration::ZERO;
         let mut skip_beginning = 0;
@@ -4025,6 +4028,8 @@ pub fn start_video_thread<F, T>(
             if let Ok(data) = video_receiver.recv() {
                 match data {
                     MediaData::VideoFrame(_) | MediaData::VideoQueue => {
+                        // io_loop sends keyframes directly, outside the delta frame queue.
+                        let queued = matches!(data, MediaData::VideoQueue);
                         let vf = match data {
                             MediaData::VideoFrame(vf) => {
                                 *discard_queue.write().unwrap() = false;
@@ -4062,14 +4067,41 @@ pub fn start_video_thread<F, T>(
                             let mut pixelbuffer = true;
                             let mut tmp_chroma = None;
                             let format_changed = handler.decoder.format() != format;
+                            if format_changed {
+                                presentation = Default::default();
+                            }
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
-                                    video_callback(
-                                        display,
-                                        &mut handler.rgb,
-                                        handler.texture.texture,
-                                        pixelbuffer,
-                                    );
+                                    // Decode and record every frame. Only coalesce stale UI uploads.
+                                    let present = !pace_ui || {
+                                        let (width, height) = if pixelbuffer {
+                                            (handler.rgb.w, handler.rgb.h)
+                                        } else {
+                                            (handler.texture.w, handler.texture.h)
+                                        };
+                                        let surface = base::presentation::Surface {
+                                            display,
+                                            width,
+                                            height,
+                                            pixelbuffer,
+                                        };
+                                        let superseded = queued
+                                            && !handler.record
+                                            && !video_queue.read().unwrap().is_empty();
+                                        presentation.should_present(
+                                            std::time::Instant::now(),
+                                            surface,
+                                            superseded,
+                                        )
+                                    };
+                                    if present {
+                                        video_callback(
+                                            display,
+                                            &mut handler.rgb,
+                                            handler.texture.texture,
+                                            pixelbuffer,
+                                        );
+                                    }
 
                                     // chroma
                                     if tmp_chroma.is_some() && last_chroma != tmp_chroma {
@@ -4128,11 +4160,13 @@ pub fn start_video_thread<F, T>(
                         }
                     }
                     MediaData::Reset => {
+                        presentation = Default::default();
                         if let Some(handler) = video_handler.as_mut() {
                             handler.reset(None);
                         }
                     }
                     MediaData::RecordScreen(start) => {
+                        presentation = Default::default();
                         let id = session.lc.read().unwrap().id.clone();
                         if let Some(handler) = video_handler.as_mut() {
                             handler.record_screen(start, id, display, is_view_camera);

@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MS-PL
+1 VERSIONINFO
+ FILEVERSION 0,1,0,0
+ PRODUCTVERSION 0,1,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x2L
+ FILEOS 0x40004L
+ FILETYPE 0x3L
+ FILESUBTYPE 0x9L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Community Remote Audio Project"
+            VALUE "FileDescription", "RustDesk Virtual Audio (development)"
+            VALUE "FileVersion", "0.1.0.0"
+            VALUE "InternalName", "RdVirtual.sys"
+            VALUE "OriginalFilename", "RdVirtual.sys"
+            VALUE "ProductName", "RustDesk Audio"
+            VALUE "ProductVersion", "0.1.0.0"
+            VALUE "LegalCopyright", "MS-PL. Portions copyright Microsoft Corporation."
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>雙機音訊量測 | RustDesk Nexus</title>
+<style>
+:root{color-scheme:light;--ink:#0d3143;--muted:#456371;--sea:#006e62;--sky:#005b87;--paper:#eff4f6;--line:#c7d7de;--amber:#924310}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);margin:0;font:16px/1.65 "Segoe UI","Microsoft JhengHei UI","PingFang TC",sans-serif}
+main,header,footer{max-width:1104px;width:92%;margin:auto}
+header,.line,.actions,.key,.pick{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:22px 0}header b{font-size:1.15rem}header b span{font-size:.85rem;font-weight:500}
+header small{display:flex;align-items:center;gap:8px;color:var(--sea);font-weight:600}
+header small:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sea)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(1.8rem,4vw,2.85rem);line-height:1.25;letter-spacing:-.03em}
+h2{font-size:1.3rem}h3{font-size:1.05rem}p{max-width:78ch}
+p,small,li{color:var(--muted)}p{margin-top:9px}
+section{margin-bottom:22px;border-radius:18px;background:#fcfdfe;padding:26px 3.6%}
+.intro{background:#d9ecef;padding:32px 3.6%}
+.instructions{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:24px auto 19px}
+.lane,.pick{padding:18px;border:1px solid #b9d3da;border-radius:12px;background:#fff}
+.lane h3,.pick b{display:flex;align-items:center;gap:9px}
+.lane p,.pick small{font-size:.89rem}
+.lane h3 span{border-radius:6px;display:inline-block;background:var(--sky);color:#fff;padding:0 9px;font-size:.97rem}
+.lane.alt h3 span{background:var(--sea)}
+.actions{justify-content:flex-start}
+.action,button,summary{cursor:pointer;font:inherit;font-weight:620}
+button,.action{border-radius:10px;color:#fff;background:var(--sky);padding:10px 18px;font-size:.94rem;line-height:1.4;border:1px solid transparent;display:inline-block}
+button:hover,.action:hover{filter:brightness(.95)}
+.secondary{background:#fff;border:1px solid #9bb6c1;color:var(--sky)}
+button:disabled{opacity:.48;cursor:default;filter:none}
+button:focus-visible,summary:focus-visible,label:focus-within{outline:3px solid #cf651d;outline-offset:4px}
+summary{color:var(--sky);font-size:.93rem}
+details{margin-top:16px}ol{padding-left:1.4em}li{margin:8px auto}
+select,input{font:inherit}input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.pick{display:grid;grid-template-columns:1fr auto;gap:8px 18px}
+.pick small{grid-column:1/-1;overflow-wrap:anywhere;min-height:24px}
+.pick .action{background:var(--sea);padding:9px 14px}
+.pick [data-warn],.warn{color:var(--amber)}.info{color:var(--muted);font-size:.91rem}
+.result{display:grid;grid-template-columns:1.25fr 1fr 1fr;align-items:stretch;font-size:.94rem;font-variant-numeric:tabular-nums}
+.result>div{padding:11px 0;border-bottom:1px solid #dae5e9}
+.result .tr{text-align:right;font-weight:640;padding-left:10px}
+.result .after{color:var(--sea)}
+.key{justify-content:flex-end;color:var(--muted);font-size:.86rem}
+.key span{display:inline-flex;align-items:center;gap:7px}.key i{width:13px;height:4px;background:#246b98}
+.key span+span i{background:var(--sea)}
+#plot{margin:14px 0 8px;background:#f2f7f9;border-radius:10px;display:block;width:100%;height:212px}
+#insight{color:var(--ink);font-weight:600;margin:14px 0 9px}
+#samples{overflow:auto}table{width:100%;font-variant-numeric:tabular-nums;border-spacing:0;font-size:.9rem;white-space:nowrap;margin:12px 0}
+td,th{padding:8px 10px;text-align:right;border-bottom:1px solid #dae5e9}td:first-child,th:first-child{text-align:left}th{background:#e3eff1}
+footer{padding:0 0 28px;font-size:.84rem;color:var(--muted)}
+[hidden]{display:none!important}
+@media(max-width:730px){header{padding:16px 0}.instructions{grid-template-columns:1fr;gap:11px;margin-top:18px}section,.intro{padding:20px 5%}.lane,.pick{padding:14px}.actions{gap:8px}button,.action{padding:10px 12px}.result{grid-template-columns:1.1fr 1fr 1fr;font-size:.87rem}.line h2{font-size:1.16rem}.pick .action{font-size:.87rem}.key{justify-content:flex-start}header small{font-size:.77rem}.info{font-size:.87rem}}
+@media(max-width:400px){.result{font-size:.81rem}.result .tr{padding-left:4px}.pick{gap:4px}.actions button,.actions .action{width:100%;text-align:center}header{gap:4px}.pick .action{padding:8px}}
+#quickLevel{font-size:.92rem;color:var(--sky);font-weight:600}
+#level{scroll-margin-top:14px}#level .actions{margin:16px 0 8px}
+.levelGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(168px,100%),1fr));gap:10px;margin:18px 0 14px;color:var(--muted);font-size:.88rem}
+.levelGrid div{padding:10px 14px;background:var(--paper);border-radius:10px}
+.levelGrid b{display:block;color:var(--ink);font-size:1.2rem;font-variant-numeric:tabular-nums}
+#levelBars{display:grid;grid-template-columns:repeat(24,1fr);gap:4px}
+#levelBars button{position:relative;height:90px;background:#e2f1f1;color:var(--ink);padding:66px 0 2px;min-width:0;border-radius:5px;font-size:.78rem}
+#levelBars button[aria-pressed=true]{border-color:var(--sky);box-shadow:0 0 0 1px var(--sky)}
+#levelBars button::before{position:absolute;content:"";left:25%;right:25%;bottom:25px;border-radius:4px 4px 0 0;height:var(--height);background:var(--sea)}
+#levelBars button.gap{background:#f9ebd8;color:#804412}
+#levelBars button.gap::before{content:"×";height:auto;background:transparent;font-size:1rem;bottom:42px}
+#oneLevel{font-weight:600;color:var(--sea);font-variant-numeric:tabular-nums}
+#levelCsv{margin-top:14px}
+@media(max-width:850px){#levelBars{grid-template-columns:repeat(12,1fr)}}
+@media(max-width:520px){#levelBars{grid-template-columns:repeat(6,1fr)}.levelGrid b{font-size:1.04rem;display:inline-block;margin-left:10px}}
+</style>
+</head>
+<body>
+<header><b>RustDesk <span>Nexus</span></b><small>本機分析　不開麥克風、不上傳</small></header>
+<main>
+<section class="intro">
+  <h1>量出兩台電腦之間的聲音延遲</h1>
+  <p>用同一台雙聲道錄音器，同時錄下發送前與接收後的訊號。每個測試音都有自己的編號，少一個也能繼續比對。</p>
+  <div class="instructions">
+    <div class="lane"><h3><span>L</span>左聲道　操控端 A 的參考音</h3><p>記錄送進 A 麥克風前的同一個測試音。測實體麥克風時，可在 A 收音位置附近同步錄下參考。</p></div>
+    <div class="lane alt"><h3><span>R</span>右聲道　被控端 B 的讀回音</h3><p>只記錄 B 的 CABLE Output。若經喇叭、監聽程式或其他音訊介面，量到的時間也會包含那些環節。</p></div>
+  </div>
+  <div class="actions"><button id="save">下載 25 秒測試音 WAV</button><button class="secondary" id="demo">看模擬範例</button><a id="quickLevel" href="#level">只有被控端的錄音？量音量變化</a></div>
+  <details><summary>量測步驟與限制</summary><ol>
+    <li>先取得雙方同意，使用空白測試環境。檔案包含 24 段短噪音，請從低音量開始。網頁只產生檔案，沒有自動播放或錄音。</li>
+    <li>選定相同的麥克風、音量、播放和收音路徑。記下有線、Wi-Fi 或中繼、遠端畫面負載，以及降噪、自動增益與回音消除設定。請避免 B 的聲音回送到 A。</li>
+    <li>先開始雙聲道錄製，再播放一遍測試音，播完後多錄一秒。左右共用同一取樣時鐘，不可分開錄再手動對齊。匯出單一立體聲 WAV，不要個別正規化或剪輯。若要扣掉量測設備的延遲，另做同路徑的直通校準。</li>
+    <li>量單向延遲需要共用時鐘。如果兩台距離太遠只能把聲音傳回 A 來錄，這是往返量測，不能直接除以二。請在檔案以外另記路徑。各種條件建議重做五輪。</li>
+    <li>可用「看模擬範例」驗證計算方式。只想比較軟體傳輸時，兩路都使用數位音源，並記下匯入及匯出的緩衝設定。</li>
+  </ol></details>
+</section>
+<section>
+  <div class="line"><h2>比較前後兩次錄製</h2><button class="secondary" id="reset">清空結果</button></div>
+  <p class="info">可只載入一份。支援 44.1、48、96 kHz 的立體聲 PCM 16／24／32 位元或浮點 32 位元，最長 90 秒，最大 64 MiB。</p>
+  <div class="instructions">
+    <div class="pick"><b>更新前</b><label class="action">選擇 WAV<input aria-label="選擇更新前錄音" type="file" accept=".wav,audio/wav" id="before"></label><small role="status" id="left">尚未載入</small></div>
+    <div class="pick"><b>更新後</b><label class="action">選擇 WAV<input aria-label="選擇更新後錄音" type="file" accept=".wav,audio/wav" id="after"></label><small role="status" id="right">尚未載入</small></div>
+  </div>
+  <div id="results" hidden>
+    <div class="line"><h2>量測結果</h2><div class="key"><span id="beforeKey"><i></i>更新前</span><span id="afterKey"><i></i><b id="afterLegend">更新後</b></span></div></div>
+    <p id="insight" aria-live="polite"></p>
+    <div class="result" id="summary"></div>
+    <canvas id="plot" aria-label="每個短音的延遲折線圖，所有數字見下方逐筆資料"></canvas>
+    <p class="info">圖的橫軸是短音編號，縱軸為毫秒，缺值留空。P50 和 P95 只計入有效配對，按從小到大的順序取達到該百分位的第一筆。</p>
+    <details><summary>逐筆數據與未配對原因</summary><div id="samples" tabindex="0"></div></details>
+    <details><summary>如何理解音量與延遲</summary><p class="info">互相關用於辨認每段約 64 毫秒的短音，允許極性反轉。以左右兩軌相對於已知訊號的振幅比估算增益。開頭與結尾各取六段，至少各四段配對才顯示增益變化。負值表示結尾較小。此處同時包含設備增益與沿途處理，無法等同真人音量或語音辨識率。</p><p class="info">多重回音、兩軌重疊、左右顛倒、參考缺失或延遲超過 800 毫秒都不計入分位數。訊號未檢出也可能來自降噪或過低的音量。可換成較乾淨的測試環境再試一次。</p></details>
+    <div class="actions" style="margin-top:18px"><button id="csv">下載數值 CSV</button></div>
+  </div>
+</section>
+<section id="level" aria-labelledby="levelTitle">
+  <div class="line"><h2 id="levelTitle">只量接收端的音量變化</h2><button class="secondary" id="clearLevel">清空音量紀錄</button></div>
+  <p>在 B 的錄音程式選 CABLE Output，先錄音，再由 A 透過測試路徑送一次上方的 25 秒測試音。停止後，將 B 的錄音匯出為 WAV，保留原音量。可用單聲道，立體聲只讀左軌。請使用本頁的測試音，從低音量開始。</p>
+  <div class="actions"><label class="action">選擇 B 的錄音<input type="file" id="cableWave" accept=".wav,audio/wav" aria-label="選擇 B 的音量測試錄音"></label>
+    <button class="secondary" id="levelDemo">看音量衰減範例</button></div>
+  <p class="info" id="levelNotice" role="status">只需要一份錄音，不計算延遲。支援 16、22.05、24、32、44.1、48、96 kHz，最長 90 秒，最大 64 MiB。</p>
+  <div id="levelData" hidden>
+    <div class="levelGrid">
+      <div>檢出短音<b id="levelFound"></b></div><div>相對增益中位數<b id="levelGain"></b></div><div>結尾減開頭<b id="levelDelta"></b></div>
+    </div>
+    <div id="levelBars" aria-label="選擇一個短音查看相對增益"></div>
+    <p id="oneLevel" aria-live="polite"></p>
+    <p class="info">點選編號查看數值。高度表示相對測試音的振幅增益，範圍 −40 至 +20 dB，× 表示缺失或重複。首尾各六段至少檢出四段才比較。負差值表示結尾較小。單端增益也包含 A 播放、麥克風、混音和 B 錄音的設定，未檢出可能是降噪或音量太小。</p>
+    <button class="secondary" id="levelCsv">下載音量 CSV</button>
+  </div>
+</section>
+</main>
+<footer>RustDesk Nexus　基於 RustDesk 的非官方社群分支　僅在目前分頁處理。重新整理即清除，沒有雲端同步。</footer>
+<script id="measure">
+'use strict';
+// A common prefix locates each burst. A different, independent suffix identifies
+// its position so a missing burst cannot shift the rest of the comparisons.
+const rate=48000, decimation=6, total=24, half=1536, markerLength=half*2;
+function code(seed) {
+  let state=seed>>>0;
+  function next(){
+    state^=state<<13;state^=state>>>17;state^=state<<5;
+    return state>>>0;
+  }
+  const levels=Array.from({length:129},()=>next()&1?1:-1);
+  levels[0]=levels[128]=0;
+  const out=new Float32Array(half);
+  for(let i=0;i<half;i++){
+    const j=Math.floor(i/12), phase=(1-Math.cos((i%12)*Math.PI/12))/2;
+    out[i]=.05*(levels[j]*(1-phase)+levels[j+1]*phase)*Math.min(1,i/96,(half-i-1)/96);
+  }
+  return out;
+}
+function down(signal){
+  const data=new Float32Array(Math.floor(signal.length/decimation));
+  for(let i=0;i<data.length;i++){
+    const j=i*6;
+    data[i]=(signal[j]+signal[j+1]+signal[j+2]+signal[j+3]+signal[j+4]+signal[j+5])/6;
+  }
+  return data;
+}
+function energy(data,start=0,n=data.length){
+  let sum=0;
+  for(let i=0;i<n;i++)sum+=data[start+i]*data[start+i];
+  return sum;
+}
+function template(data){return {data, power:energy(data)}}
+const prefix=code(0x394734db), first=template(down(prefix));
+const patterns=Array.from({length:total},(_,i)=>{
+  const tail=code(Math.imul(i+1,0x9e3779b9)>>>0);
+  const wave=new Float32Array(markerLength);
+  wave.set(prefix,0);wave.set(tail,half);
+  return {full:template(wave),tail:template(down(tail))};
+});
+function dot(data,pos,ref){
+  let value=0;
+  for(let k=0;k<ref.length;k++)value+=data[pos+k]*ref[k];
+  return value;
+}
+function match(data,pos,ref){
+  if(pos<0||pos+ref.data.length>data.length)return 0;
+  const scale=energy(data,pos,ref.data.length);
+  if(scale<ref.data.length*1e-9)return 0;
+  return dot(data,pos,ref.data)/Math.sqrt(scale*ref.power);
+}
+function detect(signal){
+  const data=down(signal), n=first.data.length, candidates=[];
+  let rolling=data.length>=n?energy(data,0,n):0;
+  for(let p=0;p<=data.length-2*n;p++){
+    if(rolling>n*1e-9){
+      const value=dot(data,p,first.data);
+      if(value*value>rolling*first.power*.36*.36){
+        const score=Math.abs(value)/Math.sqrt(rolling*first.power);
+        const prev=candidates[candidates.length-1];
+        if(!prev||p-prev.p>n/3)candidates.push({p,score});
+        else if(score>prev.score){prev.p=p;prev.score=score}
+      }
+    }
+    rolling+=data[p+n]*data[p+n]-data[p]*data[p];
+  }
+  const byId=Array.from({length:total},()=>[]);
+  for(const {p} of candidates){
+    let best=0,second=0,id=-1;
+    for(let k=0;k<total;k++){
+      const q=Math.abs(match(data,p+n,patterns[k].tail));
+      if(q>best){second=best;best=q;id=k}else if(q>second)second=q;
+    }
+    if(best<.33||best-second<.075)continue;
+    const {full}=patterns[id];
+    let strength=0,begin=0;
+    for(let i=p*decimation-8;i<=p*decimation+8;i++){
+      const c=Math.abs(match(signal,i,full));
+      if(c>strength){strength=c;begin=i}
+    }
+    if(strength<.42)continue;
+    const scale=Math.abs(dot(signal,begin,full.data))/full.power;
+    byId[id].push({begin,strength,scale});
+  }
+  return byId;
+}
+function measure(left,right){
+  const a=detect(left),b=detect(right);
+  return a.map((ref,id)=>{
+    const target=b[id],row={id:id+1,delay:null,gain:null};
+    if(ref.length!==1)return {...row,state:ref.length?'參考重複':'缺少參考'};
+    if(target.length!==1)return {...row,state:target.length?'多重回音':'未檢出'};
+    const delta=(target[0].begin-ref[0].begin)*1000/rate;
+    if(delta< -1)return {...row,state:'右聲道較早'};
+    if(delta<1)return {...row,state:'兩軌重疊'};
+    if(delta>800)return {...row,state:'超過範圍'};
+    return {...row,delay:delta,gain:20*Math.log10(target[0].scale/ref[0].scale),state:'已配對'};
+  });
+}
+function summarize(rows){
+  const good=rows.filter(r=>r.delay!==null);
+  const q=(list,p)=>list.length?list.slice().sort((x,y)=>x-y)[Math.ceil(list.length*p)-1]:null;
+  const d=good.map(r=>r.delay),g=good.map(r=>r.gain);
+  const start=good.filter(r=>r.id<=6).map(r=>r.gain), end=good.filter(r=>r.id>18).map(r=>r.gain);
+  return {count:d.length,p50:q(d,.5),p95:q(d,.95),max:q(d,1),gain:q(g,.5),
+    drift:start.length>=4&&end.length>=4?q(end,.5)-q(start,.5):null};
+}
+function makeSignal(demo=false){
+  const channels=demo?2:1, frames=rate*(total+1);
+  const output=new ArrayBuffer(44+frames*channels*2),d=new DataView(output);
+  const text=(p,s)=>{for(let i=0;i<s.length;i++)d.setUint8(p+i,s.charCodeAt(i))};
+  text(0,'RIFF');d.setUint32(4,output.byteLength-8,true);text(8,'WAVEfmt ');
+  d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,channels,true);
+  d.setUint32(24,rate,true);d.setUint32(28,rate*channels*2,true);
+  d.setUint16(32,channels*2,true);d.setUint16(34,16,true);
+  text(36,'data');d.setUint32(40,frames*channels*2,true);
+  for(let i=0;i<total;i++){
+    const offset=rate/2+rate*i, wave=patterns[i].full.data;
+    const lag=(i===13?188:i===21?164:80+(i*7)%18)*48;
+    for(let j=0;j<markerLength;j++){
+      d.setInt16(44+(offset+j)*2*channels,Math.round(wave[j]*32767),true);
+      if(demo&&i!==9)d.setInt16(46+(offset+j+lag)*4,Math.round(wave[j]*16384),true);
+    }
+  }
+  return output;
+}
+// Read a single stereo clock, without the system audio mixer or a browser resampler.
+function unpack(bytes,levelOnly=false){
+  if(bytes.byteLength<44||bytes.byteLength>64*1024*1024)throw Error('請選用不超過 64 MiB 的標準 WAV。');
+  const d=new DataView(bytes);
+  const tag=p=>String.fromCharCode(...new Uint8Array(bytes,p,4));
+  const u32=p=>d.getUint32(p,true),u16=p=>d.getUint16(p,true);
+  if(tag(0)!=='RIFF'||tag(8)!=='WAVE'||u32(4)+8!==bytes.byteLength)throw Error('WAV 標頭不完整，請先完成錄製與匯出。');
+  let format,pos=-1,size=0;
+  for(let p=12;p<d.byteLength;){
+    if(p+8>d.byteLength)throw Error('WAV 區塊標頭不完整。');
+    const key=tag(p),n=u32(p+4);p+=8;
+    if(p+n+(n&1)>d.byteLength)throw Error('檔案不完整。');
+    if(key==='fmt '){
+      if(format||n<16)throw Error('WAV 格式區塊不正確。');
+      let type=u16(p);
+      if(type===65534){
+        if(n<40||u16(p+16)<22||18+u16(p+16)>n||u32(p+28)!==0x00100000||u32(p+32)!==0xaa000080||u32(p+36)!==0x719b3800)
+          throw Error('不支援這個延伸 WAV 格式。');
+        type=u32(p+24);
+      }
+      format={type,channels:u16(p+2),hz:u32(p+4),byteRate:u32(p+8),step:u16(p+12),bits:u16(p+14)};
+    }
+    if(key==='data'){
+      if(pos>=0)throw Error('請匯出單一音訊資料區塊的 WAV。');
+      pos=p;size=n;
+    }
+    p+=n+(n&1);
+  }
+  if(!format||pos<0)throw Error('缺少 WAV 格式或音訊資料。');
+  const {type,channels,hz,step,bits}=format;
+  if(levelOnly&&channels!==1&&channels!==2)throw Error('請匯出單聲道或立體聲 WAV。');
+  if(!levelOnly&&channels!==2)throw Error('需要同一次錄下的雙聲道 WAV。單聲道測試音只供發送端播放。');
+  if(![44100,48000,96000].includes(hz)&&!(levelOnly&&[16000,22050,24000,32000].includes(hz)))
+    throw Error(levelOnly?'請匯出 16、22.05、24、32、44.1、48 或 96 kHz。':'請匯出 44.1、48 或 96 kHz。');
+  if(format.byteRate!==hz*step||step!==bits/8*channels||!((type===1&&[16,24,32].includes(bits))||(type===3&&bits===32))||size%step)throw Error('支援 16、24、32 位元 PCM 或 32 位元浮點 WAV。');
+  const frames=size/step;
+  if(frames<hz||frames>90*hz)throw Error('請保留完整測試，並將檔案長度限制在 1 到 90 秒。');
+  function sample(p){
+    if(type===3)return d.getFloat32(p,true);
+    if(bits===16)return d.getInt16(p,true)/32768;
+    if(bits===24)return (d.getUint8(p)+d.getInt16(p+1,true)*256)/8388608;
+    return d.getInt32(p,true)/2147483648;
+  }
+  const count=Math.floor(frames*rate/hz),left=new Float32Array(count),right=levelOnly?null:new Float32Array(count);
+  let clipped=0;
+  for(let i=0;i<count;i++){
+    const x=i*hz/rate, k=Math.floor(x),t=x-k,p=pos+step*k,s=pos+step*Math.min(k+1,frames-1);
+    left[i]=(1-t)*sample(p)+t*sample(s);
+    if(right)right[i]=(1-t)*sample(p+step/2)+t*sample(s+step/2);
+    if(!Number.isFinite(left[i]+(right?right[i]:0)))throw Error('檔案含有無效的浮點數。');
+    if(Math.max(Math.abs(left[i]),right?Math.abs(right[i]):0)>=.999)clipped++;
+  }
+  return {left,right,hz,clipped,channels};
+}
+// Only the known source waveform is needed for a gain measurement.
+function levelSeries(signal){
+  const rows=detect(signal).map((hits,i)=>({
+    id:i+1,gain:hits.length===1?20*Math.log10(hits[0].scale):null,
+    state:hits.length===1?'已檢出':hits.length?'重複':'未檢出'
+  }));
+  const good=rows.filter(r=>r.gain!==null);
+  const median=a=>a.length?a.map(r=>r.gain).sort((x,y)=>x-y)[Math.ceil(a.length/2)-1]:null;
+  const start=good.filter(r=>r.id<=6),end=good.filter(r=>r.id>18);
+  let peak=0;
+  for(const sample of signal)peak=Math.max(peak,Math.abs(sample));
+  const drift=start.length>=4&&end.length>=4?median(end)-median(start):null;
+  return {rows,count:good.length,gain:median(good),drift,peak};
+}
+function levelExample(){
+  const signal=new Float32Array(rate*25);
+  for(let k=0;k<total;k++)if(k!==9){
+    const amp=k<8?1:k<16 ? .7 : .5;
+    signal.set(patterns[k].full.data.map(x=>x*amp),rate*k+rate/2);
+  }
+  return levelSeries(signal);
+}
+function analyze(bytes){
+  const {left,right,clipped,hz}=unpack(bytes),rows=measure(left,right);
+  return {rows,stats:summarize(rows),clipped,hz};
+}
+</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), sets=[null,null];
+const ids=['before','after'],statusIds=['left','right'];
+const fmt=(n,unit=' ms',digits=1)=>n===null||n===undefined?'—':(Math.abs(n)<.5/10**digits?0:n).toFixed(digits)+unit;
+function save(bytes,name,mime){
+  const url=URL.createObjectURL(new Blob([bytes],{type:mime})),a=document.createElement('a');
+  a.href=url;a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function status(i,text,warning=false){
+  const node=el(statusIds[i]);node.textContent=text;node.toggleAttribute('data-warn',warning);
+}
+function plot(){
+  if(el('results').hidden)return;
+  const canvas=el('plot'),w=canvas.clientWidth,h=canvas.clientHeight;
+  const k=window.devicePixelRatio||1;
+  canvas.width=w*k;canvas.height=h*k;
+  const ctx=canvas.getContext('2d');ctx.scale(k,k);ctx.font='12px sans-serif';
+  const left=42,base=h-32;
+  const ceiling=Math.max(50,Math.ceil(Math.max(...sets.map(d=>d?.stats.max||0))/50)*50);
+  const x=i=>left+(w-left-18)*(i-1)/(total-1);
+  const y=n=>base-(base-16)*n/ceiling;
+  ctx.fillStyle='#456371';ctx.textAlign='right';
+  for(let j=0;j<=4;j++){
+    const n=ceiling*j/4;
+    ctx.fillText(String(n),left-8,y(n)+4);
+    ctx.strokeStyle='#d0dfe4';ctx.beginPath();ctx.moveTo(left-2,y(n));ctx.lineTo(w-15,y(n));ctx.stroke();
+  }
+  ctx.textAlign='center';
+  for(const i of [1,4,8,12,16,20,24])ctx.fillText(String(i),x(i),h-10);
+  sets.forEach((result,k)=>{
+    if(!result)return;
+    ctx.fillStyle=ctx.strokeStyle=k?'#006e62':'#246b98';
+    ctx.lineWidth=1.7;
+    let previous;
+    for(const row of result.rows){
+      if(row.delay===null){previous=null;continue}
+      const u=x(row.id),v=y(row.delay);
+      if(previous){ctx.beginPath();ctx.moveTo(...previous);ctx.lineTo(u,v);ctx.stroke()}
+      ctx.beginPath();
+      if(k)ctx.arc(u,v,3.1,0,Math.PI*2);else ctx.rect(u-3,v-3,6,6);
+      ctx.fill();previous=[u,v];
+    }
+  });
+}
+function render(){
+  const [a,b]=sets;
+  el('results').hidden=!a&&!b;
+  el('beforeKey').hidden=!a;
+  el('afterKey').hidden=!b;
+  el('afterLegend').textContent=b?.demo?'模擬範例':'更新後';
+  if(!a&&!b){el('summary').replaceChildren();el('samples').replaceChildren();el('insight').textContent='';return}
+  const summary=el('summary');summary.replaceChildren();
+  const metrics=[['','title'],['有效配對','count'],['中位數 P50','p50'],['P95','p95'],['最慢一筆','max'],['相對增益','gain'],['首尾增益變化','drift']];
+  for(const [name,key] of metrics){
+    const label=document.createElement('div');label.textContent=name;summary.append(label);
+    sets.forEach((r,i)=>{
+      const node=document.createElement('div');node.className=i?'tr after':'tr';
+      const n=r?.stats[key];
+      node.textContent=key==='title'?(r?.demo?'模擬範例':(i?'更新後':'更新前')):!r?'—':
+        key==='count'?n+'／24':key==='gain'||key==='drift'?fmt(n,' dB',2):fmt(n);
+      summary.append(node);
+    });
+  }
+  let insight='分位數只適用於這次錄製，建議同一條件重測五輪。';
+  if(b?.demo)insight='模擬範例，非實測。第 10 段刻意缺失，另有兩次較長的等候。';
+  else if(sets.some(d=>d&&d.stats.count===0))insight='沒有可比對的延遲，請核對兩軌順序、測試音和錄製方式。';
+  else if(sets.some(d=>d&&d.stats.count<total))insight='有訊號未配對。請先比對檢出數與缺失原因，再看延遲。';
+  else if(sets.some(d=>d?.clipped))insight='偵測到接近滿刻度的樣本。請降低錄製增益後再確認。';
+  else if(a&&b){
+    const delta=b.stats.p50-a.stats.p50;
+    insight=Math.abs(delta)<.05?'兩次中位數在 0.1 毫秒顯示精度下接近。':'更新後的中位數'+(delta>0?'增加 ':'減少 ')+fmt(Math.abs(delta))+'。';
+  }
+  el('insight').textContent=insight;
+  const table=document.createElement('table'),header=table.createTHead().insertRow();
+  for(const name of ['編號','更新前時間','更新前增益',b?.demo?'模擬時間':'更新後時間',b?.demo?'模擬增益':'更新後增益']){
+    const th=document.createElement('th');th.scope='col';th.textContent=name;header.append(th);
+  }
+  const body=table.createTBody();
+  for(let i=0;i<total;i++){
+    const line=body.insertRow();line.insertCell().textContent=String(i+1);
+    for(const set of sets){
+      const r=set?.rows[i],cell=line.insertCell();
+      cell.textContent=r?.delay===null?r.state:fmt(r?.delay);
+      if(r&&r.delay===null)cell.className='warn';
+      line.insertCell().textContent=fmt(r?.gain,' dB',2);
+    }
+  }
+  el('samples').replaceChildren(table);plot();
+}
+function reset(){
+  for(let i=0;i<2;i++){sets[i]=null;el(ids[i]).value='';status(i,'尚未載入')}
+  render();
+}
+function busy(value){
+  for(const selector of ['button','input'])for(const node of document.querySelectorAll(selector))node.disabled=value;
+}
+async function loadRecording(i){
+  const input=el(ids[i]),file=input.files?.[0];
+  if(!file)return;
+  if(sets.some(r=>r?.demo))reset();
+  busy(true);sets[i]=null;render();status(i,'正在本機比對…');
+  try{
+    if(file.size>64*1024*1024)throw Error('檔案超過 64 MiB。');
+    const bytes=await file.arrayBuffer();
+    await new Promise(resolve=>setTimeout(resolve,30));
+    const data=analyze(bytes);
+    sets[i]=data;
+    status(i,(data.hz/1000)+' kHz　配對 '+data.stats.count+'／24'+(data.clipped?'，可能削波':''),!!data.clipped||data.stats.count<total);
+  }catch(err){status(i,err.message||'無法開啟檔案。',true)}
+  finally{input.value='';busy(false);render()}
+}
+el('demo').onclick=()=>{
+  reset();sets[1]={...analyze(makeSignal(true)),demo:true};
+  status(1,'模擬範例　配對 23／24。載入其他檔案時會清除。');render();
+};
+el('save').onclick=()=>save(makeSignal(),'rustdesk-nexus-test-24x-48k.wav','audio/wav');
+el('reset').onclick=reset;
+el('csv').onclick=()=>{
+  const lines=['run,marker,delay_ms,gain_db,status'];
+  sets.forEach((r,i)=>{if(r)for(const row of r.rows){
+    lines.push([r.demo?'synthetic':ids[i],row.id,row.delay?.toFixed(3)??'',row.gain?.toFixed(3)??'',row.state].join(','));
+  }});
+  save('\ufeff'+lines.join('\r\n')+'\r\n',sets.some(r=>r?.demo)?'rustdesk-nexus-example.csv':'rustdesk-nexus-measurement.csv','text/csv;charset=utf-8');
+};
+ids.forEach((id,i)=>el(id).addEventListener('change',()=>loadRecording(i)));
+function clearLevel(){
+  el('levelData').hidden=true;
+  for(const id of ['levelFound','levelGain','levelDelta','levelBars','oneLevel'])el(id).replaceChildren();
+  el('cableWave').value='';
+  el('levelCsv').onclick=null;
+  el('levelNotice').textContent='尚未載入。只用 B 的錄音可比較音量，不能推算延遲。';
+}
+function showLevel(data,label,demo){
+  const f=x=>fmt(x,' dB',2);
+  const marks=el('levelBars');
+  el('levelNotice').textContent=label+(data.peak>=.999?'　可能削波。':'')+(data.count?'':'　找不到可用的測試音，請確認錄製的是本頁提供的檔案。');
+  el('levelFound').textContent=data.count+'／24';
+  el('levelGain').textContent=f(data.gain);
+  el('levelDelta').textContent=f(data.drift);
+  function pick(i){
+    const row=data.rows[i];
+    for(const b of marks.children)b.setAttribute('aria-pressed',String(b===marks.children[i]));
+    el('oneLevel').textContent='第 '+row.id+' 段　'+(row.gain===null?row.state:f(row.gain));
+  }
+  for(const [i,row] of data.rows.entries()){
+    const b=document.createElement('button');
+    b.textContent=row.id;
+    b.setAttribute('aria-label','第 '+row.id+' 段　'+(row.gain===null?row.state:f(row.gain)));
+    if(row.gain===null)b.className='gap';
+    else b.style.setProperty('--height',Math.min(60,Math.max(2,40+row.gain))+'px');
+    b.onclick=()=>pick(i);
+    marks.append(b);
+  }
+  pick(0);
+  el('levelCsv').onclick=()=>{
+    const lines=['run,marker,gain_db,status'];
+    for(const r of data.rows)lines.push([demo?'example':'receiver',r.id,r.gain?.toFixed(3)??'',r.state].join(','));
+    save('\ufeff'+lines.join('\r\n')+'\r\n',demo?'rustdesk-nexus-level-example.csv':'rustdesk-nexus-level.csv','text/csv;charset=utf-8');
+  };
+  el('levelData').hidden=false;
+}
+el('levelDemo').onclick=()=>{clearLevel();showLevel(levelExample(),'模擬範例　第 10 段缺失，最後八段振幅減半。',true)};
+el('clearLevel').onclick=clearLevel;
+el('cableWave').onchange=async e=>{
+  const file=e.target.files?.[0];
+  if(!file)return;
+  clearLevel();busy(true);
+  el('levelNotice').textContent='正在本機檢查音量…';
+  try{
+    if(file.size>64*1024*1024)throw Error('檔案超過 64 MiB。');
+    const {left,hz,channels}=unpack(await file.arrayBuffer(),true);
+    showLevel(levelSeries(left),(hz/1000)+' kHz　'+(channels===1?'單聲道':'立體聲左軌')+'　僅計音量',false);
+  }catch(error){el('levelNotice').textContent=error.message||'無法讀取錄音。'}
+  finally{busy(false)}
+};
+window.addEventListener('resize',plot);
+window.addEventListener('pageshow',e=>{if(e.persisted){reset();clearLevel()}});
+</script>
+</body>
+</html>

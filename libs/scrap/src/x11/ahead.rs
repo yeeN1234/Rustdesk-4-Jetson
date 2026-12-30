@@ -99,6 +99,7 @@ const REPORT: Duration = Duration::from_secs(5);
 struct NanoCadence {
     slow: u8,
     shifted: u8,
+    fast: u8,
 }
 
 impl NanoCadence {
@@ -124,11 +125,19 @@ impl NanoCadence {
                 self.slow = self.slow.saturating_add(1);
                 if self.slow == 2 {
                     self.shifted = 18;
-                } else if self.slow >= 4 {
+                } else if self.slow >= 6 {
                     self.shifted = 0;
+                    self.fast = 0;
                 }
             }
             11..=22 => {
+                // Occasional short gaps also occur on a real 30 Hz source.
+                if self.slow >= 6 {
+                    self.fast += 1;
+                    if self.fast < 3 {
+                        return;
+                    }
+                }
                 self.slow = 0;
                 self.shifted = self.shifted.saturating_sub(1);
             }
@@ -245,7 +254,7 @@ impl State {
     // With sparse changes, the time between takes can span many calls to frame().
     // Bound the delay from the first report, including at low requested frame rates.
     fn after_duplicates(&self, now: Instant, last_end: Instant) -> Instant {
-        if self.waiting || self.duplicates < DUPLICATE_LIMIT {
+        if self.duplicates < DUPLICATE_LIMIT {
             return now;
         }
         let (Some(first), Some(deadline)) = (self.dirty_since, self.deadline) else {
@@ -929,7 +938,9 @@ mod tests {
             timing.delay().as_millis()
         };
         assert_eq!([16, 33, 16, 33, 33, 16, 16, 80].map(&mut delay), [0, 0, 0, 0, 2, 2, 2, 0]);
-        assert_eq!([33; 6].map(&mut delay), [0, 2, 2, 0, 0, 0]);
+        assert_eq!([33; 6].map(&mut delay), [0, 2, 2, 2, 2, 0]);
+        assert_eq!([16, 16, 33, 33].map(&mut delay), [0; 4]);
+        assert_eq!([16, 16, 16, 33, 33].map(&mut delay), [0, 0, 0, 0, 2]);
     }
 
     #[test]
@@ -959,9 +970,6 @@ mod tests {
         };
         let due = first + ms(6);
         assert_eq!(state.after_duplicates(first, first), due);
-        state.waiting = true;
-        assert_eq!(state.after_duplicates(first, first), first);
-        state.waiting = false;
         assert_eq!(state.after_duplicates(first + ms(3), first), due);
         state.deadline = Some(first + ms(100));
         assert_eq!(state.after_duplicates(first, first), first + MIN_GAP);

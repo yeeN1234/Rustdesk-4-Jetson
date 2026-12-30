@@ -28,6 +28,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
+import 'branding.dart';
 import '../consts.dart';
 import 'common/widgets/overlay.dart';
 import 'mobile/pages/file_manager_page.dart';
@@ -3061,7 +3062,7 @@ int versionCmp(String v1, String v2) {
 }
 
 String getWindowName({WindowType? overrideType}) {
-  final name = bind.mainGetAppNameSync();
+  final name = appDisplayName;
   switch (overrideType ?? kWindowType) {
     case WindowType.Main:
       return name;
@@ -4232,6 +4233,21 @@ List<String> getPrinterNames() {
     return [];
   }
 }
+
+// Do not use the display name for config paths or platform identifiers.
+String get appDisplayName => productName(appName);
+bool get isNexusBuild => appName == 'RustDesk';
+String get projectWebsite =>
+    isNexusBuild ? nexusProjectUrl : 'https://rustdesk.com/';
+
+String get nexusNotice {
+  final saved = bind.mainGetLocalOption(key: kCommConfKeyLang);
+  return communityNotice(saved.isEmpty ? localeName.toString() : saved);
+}
+
+String get aboutTitle => isNexusBuild
+    ? translate('About RustDesk').replaceFirst('RustDesk', appDisplayName)
+    : translate('About RustDesk');
 
 String _appName = '';
 String get appName {

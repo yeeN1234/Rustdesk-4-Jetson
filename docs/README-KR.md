@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md)는 RustDesk를 기반으로 커뮤니티가 관리하는 비공식 포크입니다. 아래 문서와 다운로드 링크는 원본 RustDesk 프로젝트에 관한 참고 자료입니다.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#빌드를_위한_원시_단계">빌드</a> •

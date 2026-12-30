@@ -2866,8 +2866,12 @@ pub fn send_message_to_hnwd(
 ) -> bool {
     unsafe {
         let class_name_utf16 = wide_string(class_name);
-        let window_name_utf16 = wide_string(window_name);
-        let window = FindWindowW(class_name_utf16.as_ptr(), window_name_utf16.as_ptr());
+        // Match the Flutter title first, then a still-running pre-Nexus client.
+        let title = base::branding::display_name(window_name);
+        let mut window = FindWindowW(class_name_utf16.as_ptr(), wide_string(title).as_ptr());
+        if window.is_null() && title != window_name {
+            window = FindWindowW(class_name_utf16.as_ptr(), wide_string(window_name).as_ptr());
+        }
         if window.is_null() {
             log::warn!("no such window {}:{}", class_name, window_name);
             return false;

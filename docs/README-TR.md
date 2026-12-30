@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md), RustDesk’in topluluk tarafından geliştirilen resmî olmayan bir çatalıdır. Aşağıdaki belgeler ve indirme bağlantıları özgün RustDesk projesine aittir.
+
 
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Uzak masaüstü uygulamanız"><br>

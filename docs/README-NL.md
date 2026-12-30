@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) is een onofficiële fork van RustDesk die door de gemeenschap wordt onderhouden. De onderstaande documentatie en downloadlinks hebben betrekking op het oorspronkelijke RustDesk-project.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Uw bureaublad op afstand"><br>
   <a href="#free-public-servers">Servers</a> •

@@ -1,4 +1,4 @@
-name: Fdroid version file generation
+name: RustDesk Nexus F-Droid version file
 
 on:
   workflow_dispatch:
@@ -14,10 +14,10 @@ jobs:
   # Finds latest release and transforms F-Droid version code from version as follows:
   # X.Y.Z-A => X * 1e6 + Y * 1e4 + Z * 1e2 + A
   update-fdroid-version-file:
-    name: Publish RustDesk version file for F-Droid updater
+    name: Publish RustDesk Nexus version file for F-Droid updater
     runs-on: ubuntu-latest
     steps:
-      - name: Generate RustDesk version file
+      - name: Generate RustDesk Nexus version file
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             UPSTREAM_VERNAME="${GITHUB_REF##refs/tags/}"
@@ -30,10 +30,12 @@ jobs:
           echo "versionCode=$UPSTREAM_VERCODE" >> rustdesk-version.txt
         shell: bash
 
-      - name: Publish RustDesk version file
+      - name: Publish RustDesk Nexus version file
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
           tag_name: "fdroid-version"
+          name: ${{ github.repository != 'rustdesk/rustdesk' && 'RustDesk Nexus F-Droid version (unofficial community fork based on RustDesk)' || '' }}
+          # Keep the updater's fixed metadata filename and tag.
           files: |
             ./rustdesk-version.txt

@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) este o ramură neoficială a proiectului RustDesk, întreținută de comunitate. Documentația și linkurile de descărcare de mai jos se referă la proiectul RustDesk original.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - desktopul tău la distanță"><br>
   <a href="../README.md#raw-steps-to-build">Construire</a> •

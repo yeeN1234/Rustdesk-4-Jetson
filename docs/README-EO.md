@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) estas neoficiala branĉo de RustDesk prizorgata de la komunumo. La dokumentaro kaj la elŝutaj ligiloj ĉi-sube rilatas al la origina projekto RustDesk.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#senpagaj-publikaj-serviloj">Serviloj</a> •

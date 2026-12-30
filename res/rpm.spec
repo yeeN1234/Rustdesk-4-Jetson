@@ -1,17 +1,17 @@
 Name:       rustdesk
 Version:    1.5.5
 Release:    0
-Summary:    RPM package
+Summary:    RustDesk Nexus remote desktop
 License:    GPL-3.0
-URL:        https://rustdesk.com
-Vendor:     rustdesk <info@rustdesk.com>
+URL:        https://github.com/yeeN1234/Rustdesk-4-Jetson
+Vendor:     RustDesk Nexus contributors
 Requires:   gtk3 libxcb libXfixes alsa-lib libva2 gstreamer1-plugins-base
 Recommends: libayatana-appindicator-gtk3 libxdo
 
 # https://docs.fedoraproject.org/en-US/packaging-guidelines/Scriptlets/
 
 %description
-The best open-source remote desktop client software, written in Rust.
+RustDesk Nexus is an unofficial community fork based on RustDesk.
 
 %prep
 # we have no source, so nothing here

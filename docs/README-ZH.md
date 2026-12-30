@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) 是基于 RustDesk 的非官方社区分支。下文是原版 RustDesk 的参考文档，下载链接也指向上游项目。另见 [Nexus 繁體中文說明](../README.zh-TW.md)。
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#免费的公共服务器">服务器</a> •

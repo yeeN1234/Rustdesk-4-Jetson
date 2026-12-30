@@ -1,9 +1,9 @@
 <div align="center">
 
-# RustDesk for Jetson
+# RustDesk Nexus
 
-**Official RustDesk 1.5.5, running on the Jetson Nano and Orin NX with Tegra hardware encoding**<br>
-One `.deb` to install · hardware VP8 / H.264 / H.265 · 1080p animation at 42–47 fps on the Nano, 54–59 fps on the Orin NX · no CPU wasted on an unchanged screen
+**An unofficial community fork based on [RustDesk](https://github.com/rustdesk/rustdesk)**<br>
+Hardware encoding for Jetson and microphone redirection with optional mixing on Windows.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENCE)
 [![Platform: Jetson Nano | Orin NX](https://img.shields.io/badge/platform-Jetson%20Nano%20%7C%20Orin%20NX-76B900?logo=nvidia&logoColor=white)](#measured-results)
@@ -16,7 +16,22 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 1080p animation at 42�
 
 </div>
 
-## Highlights
+## Releases and platform support
+
+Previously known as RustDesk for Jetson, RustDesk Nexus is maintained independently. Use [this fork’s Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) for published builds. The repository still uses its original URL. The upstream RustDesk team does not publish or support this fork.
+
+| Platform | Status | Details |
+|---|---|---|
+| Jetson Nano and Orin NX | Released ARM64 `.deb` | [Install](#install) · [Tegra encoding and benchmarks](#measured-results) |
+| Windows x64 | Local development preview | [Microphone selection and mixing](docs/windows-microphone-redirection.zh-TW.md) · [Latency tests](docs/audio-transport.zh-TW.md) · [Update and rollback](res/windows-mic-update/README.zh-TW.md) |
+| Ubuntu x64 | Portable preview | [22.04 and 24.04 test coverage and limitations](res/release/UBUNTU.zh-TW.md) |
+| macOS | Validation planned | [Cross-platform release plan](docs/cross-platform-release.zh-TW.md) |
+
+**Upgrading after the rename.** New release titles begin with `RustDesk Nexus` and downloadable packages use the `rustdesk-nexus-` prefix. Existing release links and filenames remain valid. The service, executable and configuration paths keep their RustDesk identifiers so an in-place upgrade uses your existing ID and settings. Keep the current installation and configuration in place. [Release and compatibility notes](docs/cross-platform-release.zh-TW.md) are in Traditional Chinese, as are the preview guides.
+
+## Jetson highlights
+
+The benchmarks below cover previous Jetson releases. For a 1080p animation, the Nano reached 42–47 fps and the Orin NX reached 54–59 fps. See [measured results](#measured-results) for the test conditions and versions.
 
 - The official RustDesk arm64 package **does not install** on the Jetson Nano (L4T R32.7, Ubuntu 18.04, GLIBC 2.27):
   it depends on `gstreamer1.0-pipewire`, which 18.04 does not have. With 1.5.3, even when forced in, `librustdesk.so` failed to load with `undefined symbol: fcntl64` (not tried with 1.5.5). It has no Tegra hardware encoding either.
@@ -61,7 +76,7 @@ One `.deb` to install · hardware VP8 / H.264 / H.265 · 1080p animation at 42�
 
 ## Install
 
-Download `rustdesk-<version>-arm64.deb` (up to 0.2.15: `rustdesk-<version>-jetson-arm64.deb`) from [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases), then on the Jetson:
+New builds use `rustdesk-nexus-<version>-arm64.deb`. Use the exact filename and SHA256SUMS from the [release](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases). The example below installs the published 0.4.1 build, which predates the rename and uses `rustdesk-<version>-arm64.deb`. Releases through 0.2.15 used `rustdesk-<version>-jetson-arm64.deb`.
 
 ```bash
 sha256sum rustdesk-1.5.5-jetson.0.4.1-arm64.deb    # compare with SHA256SUMS from the release (optional)
@@ -71,6 +86,7 @@ systemctl is-active rustdesk                        # prints "active" when the i
 
 - Keep the `./` in front of the file name, or apt looks for a package of that name. Use `apt install`, not `dpkg -i`.
 - The package is named `rustdesk`, like the official one, and replaces it; your ID, password and server settings are kept.
+- If the installed package has the same version and you want the new desktop label, run `sudo apt install --reinstall ./filename.deb` with the actual file name. Reinstalling briefly interrupts remote sessions. Keep the existing package and settings in place.
 - The `rustdesk` system service is enabled and started, so it runs at every boot.
 - All dependencies ship with the stock L4T image, so it installs offline (checked on the Nano; the Orin NX tested had the official package installed before, so nothing was downloaded there either, but a fresh JetPack 6 image is untested).
 - Remove with `sudo apt remove rustdesk` (`purge` also deletes `/root/.config/rustdesk`).

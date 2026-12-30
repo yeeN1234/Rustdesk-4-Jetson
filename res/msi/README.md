@@ -1,4 +1,6 @@
-# RustDesk msi project
+# RustDesk Nexus MSI installer
+
+RustDesk Nexus is an unofficial community fork based on RustDesk. Keep the default `--app-name` set to `RustDesk`. It determines the existing installation path, MSI upgrade code and registry keys. The installer description and downloadable filename carry the Nexus name.
 
 Use Visual Studio 2022 to compile this project.
 

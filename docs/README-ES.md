@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) es una bifurcación no oficial de RustDesk mantenida por la comunidad. La documentación y los enlaces de descarga que siguen corresponden al proyecto original RustDesk.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#servidores-gratis-de-uso-público">Servidores</a> •

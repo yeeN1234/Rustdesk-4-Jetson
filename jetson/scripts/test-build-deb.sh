@@ -5,7 +5,7 @@ builder=$(realpath "$(dirname "$0")/build-deb.sh")
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-mkdir -p input/{DEBIAN,usr/share/rustdesk/{lib,files/systemd},usr/lib/rustdesk}
+mkdir -p input/{DEBIAN,usr/share/applications,usr/share/rustdesk/{lib,files/systemd},usr/lib/rustdesk}
 cat > input/DEBIAN/control <<'EOF'
 Package: rustdesk
 Version: 1.5.5
@@ -24,7 +24,11 @@ printf '#!/bin/sh\nsystemctl enable rustdesk\nsystemctl start rustdesk\n' > inpu
 printf '#!/bin/sh\n' > input/DEBIAN/postrm
 chmod 0755 input/DEBIAN/{prerm,preinst,postinst,postrm}
 unit=usr/share/rustdesk/files/systemd/rustdesk.service
-printf '[Service]\nType=simple\n' > "input/$unit"
+printf '[Unit]\nDescription=RustDesk\n[Service]\nType=simple\nExecStart=/usr/bin/rustdesk --service\n' > "input/$unit"
+desktop=usr/share/applications/rustdesk.desktop
+link=usr/share/applications/rustdesk-link.desktop
+printf '[Desktop Entry]\nName=RustDesk\nComment=Remote Desktop\nExec=rustdesk %%u\nStartupWMClass=rustdesk\n[Desktop Action new-window]\nName=Open a New Window\n' > "input/$desktop"
+printf '[Desktop Entry]\nName=RustDesk\nMimeType=x-scheme-handler/rustdesk;\nExec=rustdesk %%u\n' > "input/$link"
 touch input/usr/share/rustdesk/lib/librustdesk.so input/usr/lib/rustdesk/libdrmtap.so.0
 dpkg-deb --build input upstream.deb >/dev/null
 
@@ -34,10 +38,24 @@ linker="$(rustc --print target-libdir)/../bin/rust-lld"
 "$linker" -flavor gnu -shared probe.o -o probe.so
 version=1.5.5-jetson.0.4.1.4
 bash "$builder" upstream.deb probe.so "$version" out >/dev/null
-deb="out/rustdesk-$version-arm64.deb"
+deb="out/rustdesk-nexus-$version-arm64.deb"
+test "$(dpkg-deb -f "$deb" Package)" = rustdesk
 test "$(dpkg-deb -f "$deb" Version)" = "$version"
 test "$(dpkg-deb -f "$deb" Architecture)" = arm64
 dpkg-deb --raw-extract "$deb" actual
+grep -Fxq 'Description: RustDesk Nexus for Jetson' actual/DEBIAN/control
+grep -Fxq ' Unofficial community fork based on RustDesk 1.5.5.' actual/DEBIAN/control
+grep -Fxq "RustDesk Nexus for Jetson ($version)" actual/usr/share/doc/rustdesk/README.jetson
+grep -Fxq 'Description=RustDesk Nexus' "actual/$unit"
+grep -Fxq 'ExecStart=/usr/bin/rustdesk --service' "actual/$unit"
+for launcher in "$desktop" "$link"; do
+    grep -Fxq 'Name=RustDesk Nexus' "actual/$launcher"
+    grep -Fxq 'Exec=rustdesk %u' "actual/$launcher"
+done
+grep -Fxq 'Comment=Unofficial community fork based on RustDesk' "actual/$desktop"
+grep -Fxq 'StartupWMClass=rustdesk' "actual/$desktop"
+grep -Fxq 'Name=Open a New Window' "actual/$desktop"
+grep -Fxq 'MimeType=x-scheme-handler/rustdesk;' "actual/$link"
 cmp probe.so actual/usr/share/rustdesk/lib/librustdesk.so
 test ! -e actual/usr/lib/rustdesk/libdrmtap.so.0
 grep -qx 'Restart=on-failure' "actual/$unit"

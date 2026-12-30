@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) er en uoffisiell forgrening av RustDesk som vedlikeholdes av fellesskapet. Dokumentasjonen og nedlastingslenkene nedenfor gjelder det opprinnelige RustDesk-prosjektet.
+
 <p align="center">
   <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#public-servers">Servere</a> •

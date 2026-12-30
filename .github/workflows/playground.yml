@@ -1,4 +1,4 @@
-name: playground
+name: RustDesk Nexus playground
 
 on:
   #schedule:
@@ -223,10 +223,17 @@ jobs:
               mv "$name" "${name%%.dmg}-${{ matrix.job.arch }}-flutter${{ matrix.job.flutter }}-flutter${{ matrix.job.date }}.dmg"
           done
 
-      - name: Publish DMG package
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+      # The build checks out a historical revision without the Nexus release action.
+      - name: Check out the release action from the workflow revision
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          prerelease: true
+          persist-credentials: false
+          path: .nexus-publisher
+          sparse-checkout: .github/actions/nexus-release
+
+      - name: Publish DMG package
+        uses: ./.nexus-publisher/.github/actions/nexus-release
+        with:
           tag_name: ${{ env.TAG_NAME }}
           files: |
             rustdesk*-${{ matrix.job.arch }}*.dmg

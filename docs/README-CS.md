@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) je neoficiální komunitní fork projektu RustDesk. Následující dokumentace a odkazy ke stažení se týkají původního projektu RustDesk.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk – vaše vzdálená plocha"><br>
   <a href="#free-public-servers">Servery</a> •

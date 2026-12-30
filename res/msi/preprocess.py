@@ -243,6 +243,8 @@ def put_app_exe_on_media2():
 
 def gen_pre_vars(args, dist_dir):
     def func(lines, index_start):
+        # Product and UpgradeCode are used to identify existing installations.
+        display_name = "RustDesk Nexus" if args.app_name == "RustDesk" else args.app_name
         upgrade_code = uuid.uuid5(uuid.NAMESPACE_OID, app_name + ".exe")
 
         indent = g_indent_unit * 1
@@ -250,7 +252,7 @@ def gen_pre_vars(args, dist_dir):
             f'{indent}<?define Version="{g_version}" ?>\n',
             f'{indent}<?define Manufacturer="{args.manufacturer}" ?>\n',
             f'{indent}<?define Product="{args.app_name}" ?>\n',
-            f'{indent}<?define Description="{args.app_name} Installer" ?>\n',
+            f'{indent}<?define Description="{display_name} Installer" ?>\n',
             f'{indent}<?define ProductLower="{args.app_name.lower()}" ?>\n',
             f'{indent}<?define RegKeyRoot=".$(var.ProductLower)" ?>\n',
             f'{indent}<?define RegKeyInstall="$(var.RegKeyRoot)\\Install" ?>\n',
@@ -406,6 +408,12 @@ def gen_custom_ARPSYSTEMCOMPONENT(args, _dist_dir):
         print("ARPSYSTEMCOMPONENT is not allowed; native MSI ARP registration must remain visible.")
         return False
 
+    if args.app_name == "RustDesk":
+        project = "https://github.com/yeeN1234/Rustdesk-4-Jetson"
+        g_arpsystemcomponent["Contact"]["v"] = project
+        g_arpsystemcomponent["HelpLink"]["v"] = project + "/issues/"
+        g_arpsystemcomponent["ReadMe"]["v"] = project
+        g_arpsystemcomponent["Comments"]["v"] = "RustDesk Nexus (unofficial community fork based on RustDesk)"
     g_arpsystemcomponent.update(custom_arp)
 
     if not gen_native_arp_properties():

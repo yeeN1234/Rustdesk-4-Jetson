@@ -1,3 +1,5 @@
+> پروژهٔ [RustDesk Nexus](../README.md) انشعابی غیررسمی از RustDesk است که جامعهٔ کاربران آن را توسعه می‌دهد. مستندات و پیوندهای دانلود زیر مربوط به پروژهٔ اصلی RustDesk هستند.
+
 <p dir="rtl" align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#تصاویر-محیط-نرم افزار">تصاویر محیط نرم‌افزار</a> •

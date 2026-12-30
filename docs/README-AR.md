@@ -1,3 +1,5 @@
+> مشروع [RustDesk Nexus](../README.md) هو فرع غير رسمي من RustDesk يطوّره المجتمع. ما يلي مرجع لمشروع RustDesk الأصلي، وروابط التنزيل تخصّ إصداراته.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - سطح مكتبك عن بُعد"><br>
   <a href="#خطوات-البناء-الأساسية">البناء</a> •

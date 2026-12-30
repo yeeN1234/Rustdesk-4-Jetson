@@ -1,3 +1,5 @@
+> Το [RustDesk Nexus](../README.md) είναι ένα ανεπίσημο παρακλάδι του RustDesk που συντηρεί η κοινότητα. Η τεκμηρίωση και οι σύνδεσμοι λήψης που ακολουθούν αφορούν το αρχικό έργο RustDesk.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#Δωρεάν-δημόσιοι-διακομιστές">Διακομιστές</a> •

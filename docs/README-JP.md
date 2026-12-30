@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) は RustDesk をベースにした非公式のコミュニティフォークです。以下は参考用に掲載した RustDesk 本家のドキュメントで、ダウンロード先も本家の配布ページです。
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - あなたのためのリモートデスクトップ"><br>
   <a href="#free-public-servers">Servers</a> •

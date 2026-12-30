@@ -1,0 +1,59 @@
+name: Publish RustDesk Nexus assets
+description: Keep build and signing inputs intact and name only the downloadable copies.
+inputs:
+  tag_name:
+    description: Existing release tag
+    required: true
+  files:
+    description: Build outputs, one path or glob per line
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Stage release files
+      id: stage
+      if: github.repository != 'rustdesk/rustdesk'
+      uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
+      env:
+        RELEASE_FILES: ${{ inputs.files }}
+        RELEASE_TAG: ${{ inputs.tag_name }}
+      with:
+        script: |
+          const fs = require('fs')
+          const path = require('path')
+          const out = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'nexus-'))
+          const matches = await glob.create(process.env.RELEASE_FILES, { followSymbolicLinks: false })
+          const files = await matches.glob()
+          if (!files.length) throw new Error('No matching release files')
+          for (const file of files) {
+            const name = path.basename(file)
+            if (!/^rustdesk[-.]/.test(name)) throw new Error('Unexpected release file: ' + name)
+            const asset = name.startsWith('rustdesk-nexus-') ? name : name.replace(/^rustdesk[-.]/, 'rustdesk-nexus-')
+            fs.copyFileSync(file, path.join(out, asset), fs.constants.COPYFILE_EXCL)
+          }
+          core.setOutput('files', path.join(out, 'rustdesk-nexus-*').split(path.sep).join('/'))
+
+          // Matrix jobs and reruns share a release. Preserve hand-written notes.
+          const tag = process.env.RELEASE_TAG
+          let body = ''
+          try {
+            const release = await github.rest.repos.getReleaseByTag({ ...context.repo, tag })
+            body = release.data.body || ''
+          } catch (error) {
+            if (error.status !== 404) throw error
+          }
+          core.setOutput('name', 'RustDesk Nexus ' + tag)
+          const missing = [
+            'RustDesk Nexus is an unofficial community fork based on RustDesk. [Upstream project](https://github.com/rustdesk/rustdesk)',
+            'New installer filenames begin with `rustdesk-nexus-`.'
+          ].filter(line => !body.includes(line))
+          if (missing.length) core.setOutput('body', [...missing, body].filter(Boolean).join('\n\n'))
+
+    - uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+      with:
+        prerelease: true
+        tag_name: ${{ inputs.tag_name }}
+        name: ${{ steps.stage.outputs.name }}
+        body: ${{ steps.stage.outputs.body }}
+        files: ${{ steps.stage.outputs.files || inputs.files }}
+        fail_on_unmatched_files: ${{ github.repository != 'rustdesk/rustdesk' }}

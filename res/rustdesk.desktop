@@ -1,7 +1,7 @@
 [Desktop Entry]
-Name=RustDesk
+Name=RustDesk Nexus
 GenericName=Remote Desktop
-Comment=Remote Desktop
+Comment=Unofficial community fork based on RustDesk
 Exec=rustdesk %u
 Icon=rustdesk
 Terminal=false

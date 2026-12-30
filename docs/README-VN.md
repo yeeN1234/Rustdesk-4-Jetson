@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) là bản phân nhánh không chính thức của RustDesk do cộng đồng phát triển. Tài liệu tham khảo và các liên kết tải xuống bên dưới thuộc dự án RustDesk gốc.
+
 
 
 <p align="center">

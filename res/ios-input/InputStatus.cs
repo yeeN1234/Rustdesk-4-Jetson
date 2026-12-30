@@ -179,7 +179,7 @@ namespace RustDeskIosInput
 
         internal StatusApp(string folder)
         {
-            menu.Items.Add("RustDesk 手機輸入").Enabled = false;
+            menu.Items.Add("RustDesk Nexus 手機輸入").Enabled = false;
             menu.Items.Add("重新檢查版本", null, (s, e) => monitor.Verify(true));
             menu.Items.Add("預覽浮動提示", null, (s, e) =>
                 indicator.Present("提示預覽", "連續聽寫會寫入同一個欄位", Green, 3000));
@@ -201,12 +201,12 @@ namespace RustDeskIosInput
                 case Health.Disabled:
                     label = "手機輸入已停用"; help = "聊天輸入開關未開啟"; break;
                 case Health.Replaced:
-                    label = "RustDesk 程式庫已更換"; help = "請確認版本並安裝相容的手機輸入版"; break;
+                    label = "RustDesk Nexus 程式庫已更換"; help = "請確認版本並安裝相容的手機輸入版"; break;
                 default:
-                    label = "暫時無法確認 RustDesk 版本"; help = "稍後會自動重新檢查"; break;
+                    label = "暫時無法確認 RustDesk Nexus 版本"; help = "稍後會自動重新檢查"; break;
             }
             bool ok = result == Health.Ready;
-            tray.Text = "RustDesk · " + label;
+            tray.Text = "RustDesk Nexus · " + label;
             tray.Icon = ok ? SystemIcons.Information : SystemIcons.Warning;
             menu.Items[0].Text = label;
             if (announce) indicator.Present(label, help, ok ? Green : Amber, ok ? 3200 : 9000);

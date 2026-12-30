@@ -47,6 +47,15 @@ root=$work/root
 dpkg-deb -x "$official" "$root"
 dpkg-deb -e "$official" "$root/DEBIAN"
 
+# 只更新系統選單顯示名稱，保留啟動命令、圖示、視窗類別與 rustdesk:// 連結。
+for launcher in rustdesk rustdesk-link; do
+    desktop=$root/usr/share/applications/$launcher.desktop
+    if [ -f "$desktop" ]; then
+        sed -i -e 's/^Name=RustDesk$/Name=RustDesk Nexus/' \
+            -e 's/^Comment=Remote Desktop$/Comment=Unofficial community fork based on RustDesk/' "$desktop"
+    fi
+done
+
 # 官方 prerm 會刪兩個位置的服務檔，但 postinst 只裝到 /usr/lib/systemd/system；
 # 另一個位置沒有檔案時 rm 會印「cannot remove」，改用 rm -f。
 svc='/etc/systemd/system/rustdesk.service /usr/lib/systemd/system/rustdesk.service'
@@ -79,6 +88,7 @@ grep -q '^[[:space:]]*systemctl restart rustdesk$' "$root/DEBIAN/postinst" || { 
 # 官方的服務檔沒有 Restart，服務異常結束後要有人到機器前重開，遠端才連得上。
 # 用 systemctl stop 停止不算異常，不會被重開。
 unit=$root/usr/share/rustdesk/files/systemd/rustdesk.service
+sed -i 's/^Description=RustDesk$/Description=RustDesk Nexus/' "$unit"
 sed -i 's/^Type=simple$/Type=simple\nRestart=on-failure\nRestartSec=3/' "$unit"
 [ "$(grep '^Restart' "$unit" | tr '\n' ' ')" = "Restart=on-failure RestartSec=3 " ] || { echo "官方服務檔的內容和預期不同，未能加上自動重開" >&2; exit 1; }
 
@@ -99,7 +109,8 @@ fi
 doc=$root/usr/share/doc/rustdesk
 mkdir -p "$doc"
 cat > "$doc/README.jetson" <<EOF
-RustDesk $upstream for Jetson ($version) - unofficial build
+RustDesk Nexus for Jetson ($version)
+Unofficial community fork based on RustDesk $upstream.
 Source: https://github.com/yeeN1234/Rustdesk-4-Jetson
 
 librustdesk.so is rebuilt for L4T R32.7 (Ubuntu 18.04, GLIBC 2.27) with Tegra
@@ -137,7 +148,8 @@ Maintainer: yeeN1234 <92346271+yeeN1234@users.noreply.github.com>
 Homepage: https://github.com/yeeN1234/Rustdesk-4-Jetson
 Depends: libgtk-3-0t64 | libgtk-3-0, libxcb-randr0, libxdo3 | libxdo4, libxfixes3, libxcb-shape0, libxcb-xfixes0, libasound2t64 | libasound2, libsystemd0, libva2, libva-drm2, libva-x11-2, libpulse0, libxtst6, libxcursor1, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base
 Recommends: nvidia-l4t-gstreamer, fuse3 | fuse, libayatana-appindicator3-1 | libappindicator3-1
-Description: RustDesk $upstream remote desktop, Jetson build (unofficial)
+Description: RustDesk Nexus for Jetson
+ Unofficial community fork based on RustDesk $upstream.
  Official RustDesk $upstream user interface with librustdesk.so rebuilt for
  L4T R32.7 (Ubuntu 18.04), using the Tegra hardware encoders for VP8, H.264
  and H.265, coalescing queued mouse moves and showing animated cursors.
@@ -150,7 +162,7 @@ chmod 0644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"
 chmod 0755 "$root/DEBIAN"/preinst "$root/DEBIAN"/postinst "$root/DEBIAN"/prerm "$root/DEBIAN"/postrm
 
 mkdir -p "$out"
-deb=$out/rustdesk-$version-arm64.deb
+deb=$out/rustdesk-nexus-$version-arm64.deb
 dpkg-deb --root-owner-group -Zxz --build "$root" "$deb" >/dev/null
 dpkg-deb -I "$deb" | sed -n '/Package:/,$p'
 sha256sum "$deb"

@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) é uma ramificação não oficial do RustDesk mantida pela comunidade. A documentação e as ligações de transferência abaixo referem-se ao projeto RustDesk original.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - O seu ambiente de trabalho remoto"><br>
   <a href="#compilar">Compilar</a> •

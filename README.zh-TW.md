@@ -1,9 +1,9 @@
 <div align="center">
 
-# RustDesk for Jetson
+# RustDesk Nexus
 
-**讓官方 RustDesk 1.5.5 在 Jetson Nano 與 Orin NX 上跑起來，並用 Tegra 硬體編碼**<br>
-一個 `.deb` 裝好 · 硬體 VP8／H.264／H.265 · 1080p 動畫 Nano 42～47 fps、Orin NX 54～59 fps · 畫面沒動時不白耗 CPU
+**基於 [RustDesk](https://github.com/rustdesk/rustdesk) 的非官方社群分支**<br>
+為 Jetson 提供硬體編碼，讓 Windows 上的麥克風與混音能傳到遠端桌面。
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENCE)
 [![Platform: Jetson Nano | Orin NX](https://img.shields.io/badge/platform-Jetson%20Nano%20%7C%20Orin%20NX-76B900?logo=nvidia&logoColor=white)](#實測結果)
@@ -16,7 +16,22 @@
 
 </div>
 
-## 重點
+## 版本與下載
+
+本專案原名 RustDesk for Jetson，由社群獨立維護。請從[本分支的 Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 取得已發行版本。GitHub 倉庫網址沿用原名。上游 RustDesk 團隊不負責發布或支援本分支。
+
+| 平台 | 目前狀態 | 說明 |
+|---|---|---|
+| Jetson Nano、Orin NX | 已發行 ARM64 `.deb` | [安裝](#安裝) · [Tegra 編碼與實測](#實測結果) |
+| Windows x64 | 本機開發預覽 | [指定麥克風與混音](docs/windows-microphone-redirection.zh-TW.md) · [音訊量測](docs/audio-transport.zh-TW.md) · [既有安裝更新與回復](res/windows-mic-update/README.zh-TW.md) |
+| Ubuntu x64 | 可攜版預覽 | [22.04、24.04 測試範圍與限制](res/release/UBUNTU.zh-TW.md) |
+| macOS | 準備驗證 | [跨平台驗證與發行計畫](docs/cross-platform-release.zh-TW.md) |
+
+**改名與升級**　新 Release 標題以 `RustDesk Nexus` 開頭，安裝檔使用 `rustdesk-nexus-` 前綴。舊版下載連結和檔名保留。服務、執行檔與設定路徑沿用 RustDesk，讓既有安裝繼續讀取原本的 ID 與設定。請勿為改名清除設定或先移除舊版。[發行與相容性說明](docs/cross-platform-release.zh-TW.md)
+
+## Jetson 重點
+
+以下數據來自既有 Jetson 版本。1080p 動畫下，Nano 測得 42～47 fps，Orin NX 測得 54～59 fps。測試環境與不同版本的差異見[實測結果](#實測結果)。
 
 - 官方 RustDesk 的 arm64 安裝包在 Jetson Nano（L4T R32.7、Ubuntu 18.04、GLIBC 2.27）上**裝不起來**：
   依賴的 `gstreamer1.0-pipewire` 在 18.04 沒有。1.5.3 硬裝上去，`librustdesk.so` 也會因 `undefined symbol: fcntl64` 載入失敗（1.5.5 沒有試）。它也沒有 Tegra 硬體編碼。
@@ -61,7 +76,7 @@
 
 ## 安裝
 
-到 [Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 下載 `rustdesk-<版本>-arm64.deb`（0.2.15 以前是 `rustdesk-<版本>-jetson-arm64.deb`），在 Jetson 上：
+新建置使用 `rustdesk-nexus-<版本>-arm64.deb`。請依 [Release](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 上的實際檔名與 SHA256SUMS 核對。下例使用改名前已發行的 0.4.1，當時的檔名是 `rustdesk-<版本>-arm64.deb`，0.2.15 以前為 `rustdesk-<版本>-jetson-arm64.deb`。
 
 ```bash
 sha256sum rustdesk-1.5.5-jetson.0.4.1-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
@@ -71,6 +86,7 @@ systemctl is-active rustdesk                        # 顯示 active 即安裝成
 
 - 檔名前的 `./` 不能省，否則 apt 會把它當成套件名稱去找。請用 `apt install`，不要用 `dpkg -i`。
 - 套件名稱與官方相同（`rustdesk`），會取代已安裝的官方版本；ID、密碼、伺服器等設定保留。
+- 若已裝同版號的舊名稱套件，想更新桌面顯示名稱，可執行 `sudo apt install --reinstall ./檔名.deb`，將檔名換成實際名稱。重裝會短暫中斷遠端連線，無須先移除或清除設定。
 - 安裝後 `rustdesk` 系統服務會啟用並啟動，開機自動執行。
 - 依賴都是 L4T 映像內建的套件，離線也能安裝（在 Nano 上確認過；測試用的 Orin NX 原本裝過官方版，也沒有另外下載套件，全新的 JetPack 6 映像沒有驗證）。
 - 移除：`sudo apt remove rustdesk`（`purge` 會一併刪除 `/root/.config/rustdesk`）。

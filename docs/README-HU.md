@@ -1,3 +1,5 @@
+> A [RustDesk Nexus](../README.md) a RustDesk közösség által karbantartott, nem hivatalos elágazása. Az alábbi dokumentáció és a letöltési hivatkozások az eredeti RustDesk projektre vonatkoznak.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#ingyenes-publikus-szerverek">Szerverek</a> •

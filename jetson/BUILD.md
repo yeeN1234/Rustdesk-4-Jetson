@@ -1,4 +1,6 @@
-# 在 Jetson Nano 上建置（基底 RustDesk 1.5.5）
+# 在 Jetson Nano 上建置 RustDesk Nexus
+
+RustDesk Nexus 是基於 RustDesk 1.5.5 的非官方社群分支。
 
 適用：Jetson Nano、L4T R32.7.x（Ubuntu 18.04、GLIBC 2.27）。官方的 arm64 安裝包在這個系統上裝不起來（依賴 18.04 沒有的
 `gstreamer1.0-pipewire`；1.5.3 硬裝上去，`librustdesk.so` 也會因 `undefined symbol: fcntl64` 載入失敗），也沒有 Tegra 硬體編碼，
@@ -83,6 +85,8 @@ ln -sf cc tools/aarch64-linux-gnu-gcc && ln -sf cc tools/aarch64-linux-gnu-g++
 ```bash
 bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.4.1 out/
 ```
+
+此命令會產生 `out/rustdesk-nexus-1.5.5-jetson.0.4.1-arm64.deb`。既有 Release 的舊檔名維持原樣。新包的桌面選單與套件說明標示 RustDesk Nexus，沿用的官方 Flutter 介面仍可能顯示 RustDesk。套件識別 `rustdesk`、`rustdesk.service`、啟動命令及設定路徑不變，可沿用原本的 ID 與設定。
 
 使用相同上游版本的官方 arm64 底包。[打包腳本](scripts/build-deb.sh) 會保留 Flutter 介面，換入新函式庫，並排除 Ubuntu 18.04 無法載入的 DRM 元件。
 檔案複製貼上需要 `fuse3` 或 `fuse` 提供的 `fusermount`，缺少時仍可安裝。

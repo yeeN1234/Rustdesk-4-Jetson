@@ -1,3 +1,5 @@
+> [RustDesk Nexus](../README.md) on yhteisön ylläpitämä epävirallinen RustDesk-haara. Alla olevat ohjeet ja latauslinkit koskevat alkuperäistä RustDesk-projektia.
+
 <p align="center">
   <img src="../res/logo-header.svg" alt="RustDesk - Etätyöpöytäsi"><br>
   <a href="#free-public-servers">Palvelimet</a> •

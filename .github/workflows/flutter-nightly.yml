@@ -1,4 +1,4 @@
-name: Flutter Nightly Build
+name: RustDesk Nexus nightly build
 
 on:
   schedule:

@@ -18,7 +18,9 @@ import kotlin.concurrent.withLock
 internal class DocumentLogs(private val context: Context) {
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences(DOCUMENT_PREFS, Context.MODE_PRIVATE)
+    // The persisted DocumentsContract grant names the original app directory.
     private val appName = context.applicationInfo.loadLabel(context.packageManager).toString()
+        .let { if (it == "RustDesk Nexus") "RustDesk" else it }
     private val appDirectoryId = "$PARENT_ID/$appName"
     private val directoryId = "$appDirectoryId/Logs"
     val directoryPath = directoryId.substringAfter(':')

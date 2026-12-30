@@ -1,8 +1,8 @@
-# jetson/
+# RustDesk Nexus for Jetson
 
-Jetson 版（Nano、Orin NX）的建置說明、腳本與舊版資料。安裝與使用請看根目錄的 [README.zh-TW.md](../README.zh-TW.md)（繁體中文）或 [README.md](../README.md)（English）。
+RustDesk Nexus 是基於 RustDesk 的非官方社群分支。此目錄收錄 Jetson Nano 與 Orin NX 的建置說明、腳本與舊版資料。安裝與使用請看根目錄的 [README.zh-TW.md](../README.zh-TW.md)。
 
-Build notes, scripts and archived material for the Jetson build (Nano, Orin NX). Start from the top-level [README.md](../README.md).
+RustDesk Nexus is an unofficial community fork based on RustDesk. This directory contains build notes, scripts and archives for Jetson Nano and Orin NX. Start from the top-level [README.md](../README.md).
 
 - `BUILD.md`：在 Nano 上編譯 `librustdesk.so`、打包 `.deb`、測試回退路徑 / build, packaging and fallback testing
 - `scripts/build-deb.sh`：由官方 arm64 安裝包做出 Jetson 版 `.deb` / makes the Jetson `.deb` from the official arm64 package

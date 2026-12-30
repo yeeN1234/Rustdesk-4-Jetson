@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>RustDesk Nexus · 跨平台實機驗收表</title>
+<style>
+body{font:16px/1.65 "Segoe UI","Microsoft JhengHei",sans-serif;color:#14364b;background:#f9fcfc;margin:1em auto;max-width:980px;padding:0 12px}
+</style>
+<style id="trial-styles">
+#trials{--rule:#c5dbdd;--teal:#006755;background:#f2f8f8;border:1px solid var(--rule);border-radius:14px;padding:20px 24px;margin:23px 0;color:#17374b;font-size:.96rem;scroll-margin-top:14px}
+#trials *{box-sizing:border-box}
+#trials h3{font-size:1.18rem;margin:0!important;line-height:1.45;color:#17374b}
+#trials p{margin:8px 0 14px;font-size:.91rem;line-height:1.65;color:#475f70}
+#trials .t-intro,#trials .t-save{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#trials .t-save{justify-content:flex-start;margin-top:16px}
+#trials button,#trials select{font:inherit;max-width:100%;padding:8px 10px;border-radius:7px;border:1px solid #8baeba;background:white;color:#17374b;cursor:pointer;min-height:40px}
+#trials button{padding-inline:14px;font-weight:600}
+#trials button:first-child{background:#006755;color:white;border-color:#006755}
+#trials button:disabled,#trials select:disabled{opacity:.63;cursor:default}
+#trials :focus-visible{outline:3px solid #1675ac;outline-offset:2px}
+#trials .t-steps label{display:grid;grid-template-columns:minmax(0,1fr) 7.2rem;gap:20px;align-items:center;font-size:.91rem;padding:13px 0;border-bottom:1px solid var(--rule);line-height:1.6}
+#trials .t-steps label span{padding:0;font-weight:400}
+#trials .t-steps select[data-v="1"]{background:#e0f4ec;border-color:#68a695;color:#005d4d}
+#trials .t-steps select[data-v="2"]{background:#fff0e8;border-color:#d99f80;color:#9b300b}
+#trials .t-steps select[data-v="3"]{background:#fdf6df;border-color:#bda764;color:#705617}
+#trials label[for="trial-case"]{font-weight:600;display:block;font-size:.89rem}
+#trial-case{margin:7px 0;font-size:.94rem}
+#trials .t-count{font-size:.9rem;font-variant-numeric:tabular-nums;color:var(--teal);font-weight:600}
+#trials .t-status{margin:8px 0 0;min-height:1.55em;color:var(--teal)}
+#trials .t-status[data-issue="yes"]{color:#9b300b}
+#trials .t-stats{margin:6px 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:5px 15px;border-bottom:1px solid #a8c7cb;padding-bottom:12px}
+#trials progress{accent-color:var(--teal);width:125px;max-width:100%;height:.75em}
+#trials .t-help{font-size:.83rem;line-height:1.55;margin-bottom:0;color:#4b6070}
+@media(max-width:610px){
+  #trials{padding:15px}
+  #trials .t-steps label{grid-template-columns:1fr;gap:6px}
+  #trials select{width:100%;min-width:0}
+  #trials .t-save button{flex:1;min-width:110px;padding-inline:6px;font-size:.88rem}
+  #trials #trial-case{font-size:.86rem;padding-inline:3px}
+  #trials .t-steps label span{padding-bottom:3px}
+}
+@media(max-width:355px){
+  #trials{padding:12px}
+  #trials #trial-case{font-size:.8rem;letter-spacing:-.15px}
+}
+</style>
+</head>
+<body>
+<section id="trials" aria-labelledby="trial-title">
+  <div class="t-intro"><h3 id="trial-title">RustDesk Nexus · 跨平台實機驗收表</h3><span class="t-count" id="trial-total"></span></div>
+  <p>RustDesk Nexus 是基於 RustDesk 的非官方社群分支。</p>
+  <p>左邊是操控端，右邊是被控端。每個方向分開記錄，請先用獨立測試帳號和合成訊號。所有項目起初都標成「未測」，包含尚無安裝檔的平台。</p>
+  <noscript>互動記錄需要 JavaScript。可依工作排程表逐項驗收。</noscript>
+  <div id="trial-form" hidden>
+    <label for="trial-case">選擇測試方向</label>
+    <select id="trial-case" autocomplete="off"></select>
+    <div class="t-stats">
+      <progress id="trial-progress" aria-label="本組已通過項目" max="1" value="0"></progress>
+      <span class="t-count" id="trial-summary" aria-live="polite"></span>
+    </div>
+    <div class="t-steps" id="trial-steps"></div>
+    <div class="t-save">
+      <button type="button" id="trial-save">匯出全部 CSV</button>
+      <button type="button" id="trial-load">接續上次記錄</button>
+      <input type="file" id="trial-file" accept=".csv,text/csv" hidden>
+    </div>
+    <p class="t-help">選項只留在這一頁，關閉前請匯出。可以在剛開啟的空表載入原樣匯出的 CSV。檔案只含預設方向、測項和結果，沒有設備 ID 或錄音。量測數字另存。此表不會連線、存取裝置或上傳。</p>
+    <p class="t-status" id="trial-status" role="status"></p>
+  </div>
+</section>
+<script>
+(()=>{
+  'use strict';
+  const el=id=>document.getElementById(id);
+  const choice=el('trial-case'), report=el('trial-status');
+  const labels=['未測','通過','未通過','受阻'];
+  const routes=[];
+  const basic=[
+    '兩端版本與安裝來源已確認。已準備可回復的測試環境。',
+    '拒絕連線時看不到桌面。重新核准後，靜止畫面和持續變動畫面都能顯示。',
+    '點擊螢幕中央和四角，位置正確。短按和放開各一次，沒有重複或漏鍵。',
+    '關閉遠端視窗後確認已斷線，重連時沒有沿用已撤銷的授權。'
+  ];
+  const win=[
+    '兩端更新後原 ID 與設定保留，服務正常。每台的播放與錄音六個預設角色均未改變。',
+    '被控端已安裝 VB-CABLE。指定操控端的一支麥克風，從 CABLE Output 讀回。移除指定裝置不會改用其他麥克風。',
+    '混入第二支麥克風，再改選單一程式。以互不相關的程式作對照，確認來源、比例與停止。',
+    '被控端撤權後聲音停止。重連不會自動收音，再次傳送須明確啟用。',
+    '同一設備與網路下完成前後各五輪。核對配對數、延遲 P50／P95、首尾增益與停頓後第一個字。'
+  ];
+  const jet=[
+    '記下板型、功耗模式、時脈與溫度。確認使用 H.265 硬體編碼、1080p 與相同的 60 FPS 設定。',
+    '固定和自然起始時間各自比對低幀秒數、最低 1% 和末幀延遲。分開保存編碼與操控端實見張數。'
+  ];
+  const desktop=[
+    '確認單螢幕與多螢幕的縮放和切換，首次點擊沒有偏移，輸入法能切換。',
+    '休眠喚醒後能重新建立連線。離開後沒有殘留分享或遠端操作。'
+  ];
+  const mac=[
+    '確認 CPU 架構、應用程式、服務、動態庫的簽章與公證。獨立帳號可安裝、啟動和移除。',
+    '逐一測試此方向需要的螢幕錄製與輔助使用權限。拒絕和撤權有效，重新允許後能恢復。'
+  ];
+  const linux=[
+    '核對實際桌面與顯示協定。靜止首幀、視窗縮放及位置正常，遇到黑畫面記下繪製模式。'
+  ];
+  function add(phase,a,b,steps){
+    const tests=basic.concat(steps);
+    routes.push({phase,a,b,tests,values:tests.map(()=>0)});
+  }
+  add('第一輪','Windows A','Windows B',win);
+  add('第一輪','Windows B','Windows A',win);
+  for(const board of ['Jetson Nano','Jetson Orin NX'])add('第一輪','Windows',board,jet);
+  for(const ver of ['22.04','24.04']){
+    for(const env of ['X11','GNOME','KDE']){
+      const host='Ubuntu '+ver+' '+env;
+      const way=env==='X11'?[]:['使用 Wayland 單次分享。先拒絕再允許，關閉授權後確認畫面和輸入都停止。'];
+      add('第二輪','Windows',host,[...linux,...way,...desktop]);
+      add('第二輪',host,'Windows',[...linux,...desktop]);
+    }
+  }
+  for(const host of ['Mac Apple Silicon','Mac Intel']){
+    add('第三輪','Windows',host,[...mac,...desktop]);
+    add('第三輪',host,'Windows',[mac[0],...desktop]);
+  }
+  const header='驗收表版本,階段,操控端,被控端,序號,測項,結果';
+  // The CSV schema identifier is shared with previously saved checklists.
+  const prefix=(r,i)=>['Field-1',r.phase,r.a,r.b,i+1,r.tests[i]].join(',')+',';
+  function notice(text,issue=false){
+    report.textContent=text;
+    report.dataset.issue=issue?'yes':'no';
+  }
+  const current=()=>routes[choice.selectedIndex];
+  const count=(r,n)=>r.values.filter(v=>v===n).length;
+  const changed=()=>routes.some(r=>r.values.some(v=>v!==0));
+  function summary(){
+    const r=current(), pass=count(r,1), failed=count(r,2), hold=count(r,3);
+    const total=routes.reduce((n,g)=>n+g.values.length,0);
+    const filled=routes.reduce((n,g)=>n+g.values.length-count(g,0),0);
+    el('trial-progress').max=r.tests.length;
+    el('trial-progress').value=pass;
+    el('trial-total').textContent=routes.length+' 個方向 · 已填 '+filled+'／'+total+' 項';
+    el('trial-summary').textContent='本組通過 '+pass+'／'+r.tests.length+'　未通過 '+failed+'　受阻 '+hold+'　未測 '+count(r,0);
+    el('trial-load').disabled=changed();
+  }
+  function render(){
+    const r=current(),holder=el('trial-steps');
+    holder.replaceChildren();
+    r.tests.forEach((title,i)=>{
+      const label=document.createElement('label'),text=document.createElement('span');
+      text.textContent=(i+1)+'．'+title;
+      const input=document.createElement('select');
+      labels.forEach((v,j)=>input.add(new Option(v,String(j))));
+      input.autocomplete='off';
+      input.selectedIndex=r.values[i];
+      input.dataset.v=input.value;
+      input.addEventListener('change',()=>{
+        r.values[i]=input.selectedIndex;
+        input.dataset.v=input.value;
+        summary();
+        notice('這一頁的記錄已變更，離開前請匯出。');
+      });
+      label.append(text,input);
+      holder.append(label);
+    });
+    summary();
+  }
+  routes.forEach((r,i)=>choice.add(new Option(r.a+' → '+r.b,String(i))));
+  choice.selectedIndex=0;
+  choice.addEventListener('change',render);
+  el('trial-save').addEventListener('click',()=>{
+    const lines=[header];
+    routes.forEach(r=>r.values.forEach((v,i)=>lines.push(prefix(r,i)+labels[v])));
+    const data=new Blob(['\ufeff'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});
+    const a=document.createElement('a');
+    const url=URL.createObjectURL(data);
+    a.href=url;
+    a.download='rustdesk-nexus-trials.csv';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+    notice('已送出下載請求，請確認儲存到本機後再離開。');
+  });
+  const file=el('trial-file');
+  el('trial-load').addEventListener('click',()=>{if(!changed())file.click();});
+  file.addEventListener('change',async()=>{
+    const f=file.files[0];
+    file.value='';
+    if(!f||changed())return;
+    try{
+      if(f.size>120000)throw Error();
+      const lines=(await f.text()).replace(/^\ufeff/,'').replace(/\r?\n$/,'').split(/\r?\n/);
+      if(lines.shift()!==header)throw Error();
+      const next=routes.map(r=>r.tests.map((_,i)=>{
+        const line=lines.shift()||'', fixed=prefix(r,i);
+        const value=labels.indexOf(line.slice(fixed.length));
+        if(!line.startsWith(fixed)||value<0)throw Error();
+        return value;
+      }));
+      if(lines.length||changed())throw Error();
+      routes.forEach((r,i)=>{r.values=next[i];});
+      render();
+      notice('已載入全部方向的記錄。修改後請再次匯出。');
+    }catch{
+      notice('未載入。請在空表選取本版驗收表原樣匯出的 CSV，原有記錄未變更。',true);
+    }
+  });
+  render();
+  el('trial-form').hidden=false;
+})();
+</script>
+</body>
+</html>

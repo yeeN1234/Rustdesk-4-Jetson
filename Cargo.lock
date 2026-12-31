@@ -657,6 +657,7 @@ dependencies = [
  "bytes",
  "filetime",
  "hbb_common",
+ "jni",
  "lazy_static",
  "libc",
  "log",

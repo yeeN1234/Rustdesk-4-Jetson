@@ -9,6 +9,9 @@ use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
+pub(crate) mod ios_input;
+
 pub fn start_tray() {
     if crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) == "Y" {
         #[cfg(not(target_os = "macos"))]
@@ -61,7 +64,10 @@ fn make_tray() -> hbb_common::ResultType<()> {
     let icon = tray_icon::Icon::from_rgba(icon_rgba, icon_width, icon_height)
         .context("Failed to open icon")?;
 
-    let mut event_loop = EventLoopBuilder::new().build();
+    let mut event_builder = EventLoopBuilder::new();
+    #[cfg(windows)]
+    let mut phone_input = ios_input::Status::new(&mut event_builder);
+    let mut event_loop = event_builder.build();
 
     let tray_menu = Menu::new();
     let hide_stop_service = crate::ui_interface::get_builtin_option(
@@ -80,6 +86,8 @@ fn make_tray() -> hbb_common::ResultType<()> {
     } else {
         tray_menu.append_items(&[&open_i]).ok();
     }
+    #[cfg(windows)]
+    phone_input.refresh(&tray_menu);
     let tooltip = |count: usize| {
         if count == 0 {
             format!(
@@ -187,7 +195,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
             }
         }
 
+        #[cfg(windows)]
+        phone_input.tick(&tray_menu);
         if let Ok(event) = menu_channel.try_recv() {
+            #[cfg(windows)]
+            if phone_input.clicked(&event, &tray_menu) {
+                return;
+            }
             if let Some(quit_i) = &quit_i {
                 if event.id == quit_i.id() {
                     /* failed in windows, seems no permission to check system process
@@ -250,6 +264,9 @@ fn make_tray() -> hbb_common::ResultType<()> {
         if let Ok(data) = ipc_receiver.try_recv() {
             match data {
                 Data::ControlledSessionCount(count) => {
+                    if count == 0 {
+                        phone_input.reset();
+                    }
                     _tray_icon
                         .lock()
                         .unwrap()

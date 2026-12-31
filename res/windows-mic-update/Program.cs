@@ -9,7 +9,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Timer = System.Windows.Forms.Timer;
 
-[assembly: AssemblyTitle("RustDesk Nexus 麥克風與混音更新程式")]
+[assembly: AssemblyTitle(RdUpdate.Program.Title + "程式")]
 [assembly: AssemblyProduct("RustDesk Nexus")]
 [assembly: AssemblyDescription("RustDesk Nexus is an unofficial community fork based on RustDesk.")]
 [assembly: AssemblyVersion(RdUpdate.Build.Version)]
@@ -17,7 +17,19 @@ using Timer = System.Windows.Forms.Timer;
 
 namespace RdUpdate {
     internal static class Program {
-        const string Title = "RustDesk Nexus 麥克風與混音更新";
+#if MOBILE
+        internal const string Title = "RustDesk Nexus 手機連線更新";
+        internal const string Badge = "RustDesk Nexus    /    1.5.5.80    ·    手機輸入與麥克風";
+        internal const string Complete = "手機輸入狀態整合至 RustDesk 系統匣。\r\nAndroid 麥克風請在接收端「安全 → 權限」允許直通。";
+#elif P04
+        internal const string Title = "RustDesk Nexus P0.4 遠端桌面更新";
+        internal const string Badge = "RustDesk Nexus    /    1.5.5 P0.4    ·    遠端桌面";
+        internal const string Complete = "已更新幀率恢復、畫面顯示與鍵鼠排程。\r\n重新連線即可使用，原有 ID 與連線設定已保留。";
+#else
+        internal const string Title = "RustDesk Nexus 麥克風與混音更新";
+        internal const string Badge = "RustDesk Nexus    /    1.5.5 r12    ·    麥克風直通與混音";
+        internal const string Complete = "接收端請在「安全 → 權限」啟用「允許麥克風直通」。\r\n操控端可用麥克風旁的選單選擇裝置或混音。";
+#endif
         internal const int Success = 0, Failed = 1, Cancelled = 2, Unchanged = 3, Recovered = 4;
 
         static void Alert(string message) {
@@ -64,6 +76,14 @@ namespace RdUpdate {
                         try { new WindowsHost().LaunchDesktop(); }
                         catch { Alert("請從原本的捷徑重新開啟 RustDesk。"); }
                     }
+#if MOBILE
+                    // Never run per-user migration inside the elevated process. UAC can
+                    // switch accounts, and the user's folders must not be trusted there.
+                    if (result == Success || result == Unchanged) {
+                        string notice = MobileMigration.AfterUpdate();
+                        if (notice != null) Alert(notice);
+                    }
+#endif
                     return result;
                 }
                 Directory.SetCurrentDirectory(Environment.SystemDirectory);
@@ -71,6 +91,9 @@ namespace RdUpdate {
                 using (var guard = new Mutex(true, @"Global\RustDesk.Microphone.Update", out created)) {
                     if (!created) throw new UpdateError("另一個 RustDesk 更新程式正在執行。");
                     using (var form = new UpdateForm()) {
+#if MOBILE
+                        form.DesktopParent = worker;
+#endif
                         Application.Run(form);
                         return form.Result;
                     }
@@ -93,6 +116,9 @@ namespace RdUpdate {
         bool busy, done;
         int seconds = 5;
         internal int Result = Program.Cancelled;
+#if MOBILE
+        internal bool DesktopParent;
+#endif
 
         internal UpdateForm() {
             AutoScaleDimensions = new SizeF(96, 96);
@@ -107,7 +133,7 @@ namespace RdUpdate {
             MaximizeBox = false;
             ClientSize = new Size(580, 348);
 
-            var badge = new Label { Text = "RustDesk Nexus    /    1.5.5 r12    ·    麥克風直通與混音",
+            var badge = new Label { Text = Program.Badge,
                 ForeColor = Color.FromArgb(26, 93, 184), Font = new Font(Font, FontStyle.Bold) };
             badge.SetBounds(28, 22, 524, 24);
             heading.SetBounds(26, 56, 528, 42);
@@ -119,6 +145,9 @@ namespace RdUpdate {
             detail.SetBounds(28, 179, 524, 102);
             detail.ForeColor = Color.FromArgb(69, 87, 111);
             detail.Text = "RustDesk Nexus 是基於 RustDesk 的非官方社群分支。\r\n更新會保留這台電腦的 RustDesk ID、連線設定和額外元件。\r\n請先完成檔案傳輸。更新期間請勿關機或重新啟動。";
+#if MOBILE
+            detail.Text = "RustDesk Nexus 是基於 RustDesk 的非官方社群分支。\r\n保留 ID、設定與音訊裝置。請先完成檔案傳輸。\r\n一般雙擊更新後會備份舊手機輸入捷徑並結束相符的舊提示工具。";
+#endif
             action.SetBounds(414, 289, 136, 38);
             action.Text = "取消更新";
             action.FlatStyle = FlatStyle.Flat;
@@ -179,7 +208,11 @@ namespace RdUpdate {
                 heading.Text = changed ? "更新完成" : "已是這個版本";
                 status.Text = "服務與被控端核心已通過檢查。";
                 bar.Value = 100;
-                detail.Text = "接收端請在「安全 → 權限」啟用「允許麥克風直通」。\r\n操控端可用麥克風旁的選單選擇裝置或混音。" + backup;
+                detail.Text = Program.Complete + backup;
+#if MOBILE
+                if (!DesktopParent)
+                    detail.Text = "直接以管理員執行，已略過個人啟動捷徑與舊工具。\r\n請用一般帳號雙擊本更新檔以整合舊提示。" + backup;
+#endif
                 action.Text = "完成";
                 seconds = 8;
                 timer.Start();

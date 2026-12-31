@@ -32,6 +32,7 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import android.util.DisplayMetrics
 import androidx.annotation.RequiresApi
+import com.hjq.permissions.OnPermissionCallback
 import org.json.JSONArray
 import org.json.JSONObject
 import com.hjq.permissions.XXPermissions
@@ -322,6 +323,25 @@ class MainActivity : FlutterActivity() {
                         result.success(XXPermissions.isGranted(context, call.arguments as String))
                     } else {
                         result.success(false)
+                    }
+                }
+                "request_microphone_permission" -> {
+                    // Reply to this session's request on denial as well. The general
+                    // permission channel only reports grants and has a long timeout.
+                    val permission = android.Manifest.permission.RECORD_AUDIO
+                    if (XXPermissions.isGranted(this, permission)) {
+                        result.success(true)
+                    } else {
+                        XXPermissions.with(this).permission(permission)
+                            .request(object : OnPermissionCallback {
+                                override fun onGranted(permissions: List<String>, allGranted: Boolean) {
+                                    result.success(allGranted)
+                                }
+
+                                override fun onDenied(permissions: List<String>, doNotAskAgain: Boolean) {
+                                    result.success(false)
+                                }
+                            })
                     }
                 }
                 "request_permission" -> {

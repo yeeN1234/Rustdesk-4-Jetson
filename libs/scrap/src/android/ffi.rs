@@ -16,11 +16,11 @@ use lazy_static::lazy_static;
 use serde::Deserialize;
 use std::ops::Not;
 use std::os::raw::c_void;
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 lazy_static! {
-    static ref JVM: RwLock<Option<JavaVM>> = RwLock::new(None);
+    static ref JVM: RwLock<Option<Arc<JavaVM>>> = RwLock::new(None);
     static ref MAIN_SERVICE_CTX: RwLock<Option<GlobalRef>> = RwLock::new(None); // MainService -> video service / audio service / info
     static ref APPLICATION_CONTEXT: RwLock<Option<GlobalRef>> = RwLock::new(None);
     static ref VIDEO_RAW: Mutex<FrameRaw> = Mutex::new(FrameRaw::new("video", MAX_VIDEO_FRAME_TIMEOUT));
@@ -184,7 +184,7 @@ pub extern "system" fn Java_ffi_FFI_init(env: JNIEnv, _class: JClass, ctx: JObje
         let java_vm = jvm.get_java_vm_pointer() as *mut c_void;
         let mut jvm_lock = JVM.write().unwrap();
         if jvm_lock.is_none() {
-            *jvm_lock = Some(jvm);
+            *jvm_lock = Some(Arc::new(jvm));
         }
         drop(jvm_lock);
         if let Ok(context) = env.new_global_ref(ctx) {
@@ -206,7 +206,7 @@ pub extern "system" fn Java_ffi_FFI_setClipboardManager(
         let java_vm = jvm.get_java_vm_pointer() as *mut c_void;
         let mut jvm_lock = JVM.write().unwrap();
         if jvm_lock.is_none() {
-            *jvm_lock = Some(jvm);
+            *jvm_lock = Some(Arc::new(jvm));
         }
         drop(jvm_lock);
         if let Ok(manager) = env.new_global_ref(clipboard_manager) {
@@ -494,13 +494,21 @@ pub extern "system" fn Java_ffi_FFI_onAppStart(mut env: JNIEnv, _class: JClass, 
             let java_vm = jvm.get_java_vm_pointer() as *mut c_void;
             let context_jobject = context.as_obj().as_raw() as *mut c_void;
             *APPLICATION_CONTEXT.write().unwrap() = Some(context);
-            *JVM.write().unwrap() = Some(jvm);
+            *JVM.write().unwrap() = Some(Arc::new(jvm));
             if let Err(error) = base::fs::android::initialize(call_document_storage) {
                 log::error!("Unable to initialize document storage: {}", error);
             }
             try_init_rustls_platform_verifier(&mut env, context_jobject);
         }
     }
+}
+
+/// Keep the locks out of long-running client workers. The application context
+/// comes from Kotlin on app startup and does not depend on a screen-share service.
+pub fn application_context() -> Option<(Arc<JavaVM>, GlobalRef)> {
+    let vm = JVM.read().ok()?.clone()?;
+    let context = APPLICATION_CONTEXT.read().ok()?.clone()?;
+    Some((vm, context))
 }
 
 fn call_document_storage(request: &str) -> hbb_common::ResultType<String> {

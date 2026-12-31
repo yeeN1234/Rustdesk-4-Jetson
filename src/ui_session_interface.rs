@@ -7,7 +7,7 @@ use crate::{
     ui_interface::use_texture_render,
 };
 use async_trait::async_trait;
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "android", feature = "flutter")))]
 use base::config::keys;
 #[cfg(not(feature = "flutter"))]
 use base::fs;
@@ -390,6 +390,11 @@ impl<T: InvokeUiSession> Session<T> {
         self.lc.read().unwrap().get_ui_flutter(&k)
     }
 
+    #[cfg(all(target_os = "android", feature = "flutter"))]
+    pub fn set_mobile_microphone(&self, enabled: bool) {
+        self.send(Data::Microphone(crate::microphone::Event::SetEnabled(enabled)));
+    }
+
     #[cfg(all(windows, feature = "flutter"))]
     pub fn start_mic_mix(&self, mix: crate::microphone::Mix) {
         // Pin both sources exactly as shown when the user chose Start.
@@ -428,7 +433,7 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn get_toggle_option(&self, name: String) -> bool {
-        #[cfg(all(windows, feature = "flutter"))]
+        #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
         if name == keys::OPTION_MICROPHONE_REDIRECTION {
             return self.lc.read().unwrap().microphone_input.is_some();
         }
@@ -1769,7 +1774,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn switch_back(&self, id: &str);
     fn portable_service_running(&self, running: bool);
     fn on_voice_call_started(&self);
-    #[cfg(all(windows, feature = "flutter"))]
+    #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
     fn on_microphone_redirection(&self, _state: &str, _input: &str) {}
     fn on_voice_call_closed(&self, reason: &str);
     fn on_voice_call_waiting(&self);

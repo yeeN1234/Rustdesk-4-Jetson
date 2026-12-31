@@ -1,18 +1,21 @@
 //! Microphone redirection never uses the desktop playback or voice-call device.
+#[cfg(windows)]
 mod audio;
+#[cfg(windows)]
 pub(crate) use audio::{applications_json, inputs_json, native_available};
 
 use crate::client::Data;
 use base::message_proto::{microphone::Action, Message, Microphone};
+#[cfg(windows)]
+use hbb_common::tokio::{sync::oneshot, time::timeout};
 use hbb_common::{
     log, rand,
-    tokio::{
-        sync::{mpsc::UnboundedSender, oneshot, OwnedSemaphorePermit, Semaphore},
-        time::timeout,
-    },
+    tokio::sync::{mpsc::UnboundedSender, OwnedSemaphorePermit, Semaphore},
 };
+#[cfg(windows)]
+use std::sync::Mutex;
 use std::{
-    sync::{mpsc, Arc, Mutex},
+    sync::{mpsc, Arc},
     thread,
     time::{Duration, Instant},
 };
@@ -20,10 +23,14 @@ use std::{
 const START_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_AGE: Duration = Duration::from_millis(60);
 const PACKETS: usize = 6;
+#[cfg(windows)]
 pub(crate) const CABLE_CAPTURE: &str = "CABLE Output (VB-Audio Virtual Cable)";
+#[cfg(windows)]
 pub(crate) const NATIVE_MIC: &str = "RustDesk Microphone (RustDesk Audio)";
+#[cfg(windows)]
 pub(crate) const NATIVE_MIX: &str = "RustDesk Mix Input (RustDesk Audio)";
 
+#[cfg(windows)]
 #[derive(Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mix {
@@ -32,6 +39,7 @@ pub struct Mix {
     percent: u8,
 }
 
+#[cfg(windows)]
 impl Mix {
     pub(crate) fn parse(json: &str) -> Option<Self> {
         let mix: Self = serde_json::from_str(json).ok()?;
@@ -70,8 +78,12 @@ fn control(id: u64, action: Action) -> Message {
 
 #[derive(Clone)]
 pub enum Event {
+    #[cfg(windows)]
     Toggle(String),
+    #[cfg(windows)]
     StartMix(Mix),
+    #[cfg(target_os = "android")]
+    SetEnabled(bool),
     Started(u64, String),
     InputUnavailable(u64),
     Failed(u64),
@@ -79,9 +91,23 @@ pub enum Event {
     Packet(u64, Packet, Arc<OwnedSemaphorePermit>),
 }
 
+impl Event {
+    pub(crate) fn requests_capture(&self) -> bool {
+        match self {
+            #[cfg(windows)]
+            Self::Toggle(_) | Self::StartMix(_) => true,
+            #[cfg(target_os = "android")]
+            Self::SetEnabled(true) => true,
+            _ => false,
+        }
+    }
+}
+
 struct Uplink {
     id: u64,
+    #[cfg(windows)]
     input: String,
+    #[cfg(windows)]
     mix: Option<Mix>,
     requested: Instant,
     stop: Option<mpsc::Sender<()>>,
@@ -127,7 +153,19 @@ impl Controller {
     }
 
     pub fn event(&mut self, event: Event, allowed: bool, busy: bool) -> Update {
-        if matches!(event, Event::Toggle(_) | Event::StartMix(_)) {
+        // A second background/close notification must never toggle a stopped
+        // Android microphone back on. Ignore duplicate start requests as well.
+        #[cfg(target_os = "android")]
+        if let Event::SetEnabled(enabled) = &event {
+            if *enabled == self.on() {
+                return Update::default();
+            }
+            if !enabled {
+                return self.stop("off");
+            }
+        }
+        if event.requests_capture() {
+            #[cfg(windows)]
             let (input, mix) = match event {
                 Event::Toggle(input) => (input, None),
                 Event::StartMix(mix) if !self.on() => (mix.primary.clone(), Some(mix)),
@@ -140,12 +178,18 @@ impl Controller {
                 return Update::state(if busy { "busy" } else { "unavailable" });
             }
             let id = rand::random::<u64>().max(1);
+            #[cfg(windows)]
+            let mixed = mix.is_some();
+            #[cfg(target_os = "android")]
+            let mixed = false;
             let mut open = control(id, Action::OPEN);
-            open.mut_microphone().short_frames = mix.is_none();
-            open.mut_microphone().mixed = mix.is_some();
+            open.mut_microphone().short_frames = !mixed;
+            open.mut_microphone().mixed = mixed;
             self.0 = Some(Uplink {
                 id,
+                #[cfg(windows)]
                 input,
+                #[cfg(windows)]
                 mix,
                 requested: Instant::now(),
                 stop: None,
@@ -162,6 +206,10 @@ impl Controller {
         };
         match event {
             Event::Started(id, input) if id == stream.id => {
+                #[cfg(target_os = "android")]
+                if stream.requested.elapsed() >= START_TIMEOUT {
+                    return self.stop("failed");
+                }
                 stream.active = true;
                 Update {
                     input,
@@ -194,10 +242,21 @@ impl Controller {
         }
         let state = match reply.action.enum_value_or_default() {
             Action::READY if stream.stop.is_none() => {
+                // READY can arrive after the deadline but before the next
+                // status tick. Do not open the phone microphone in that gap.
+                #[cfg(target_os = "android")]
+                if stream.requested.elapsed() >= START_TIMEOUT {
+                    return self.stop("failed");
+                }
                 let (stop, rx) = mpsc::channel();
                 let tx = tx.clone();
+                #[cfg(windows)]
                 let selected = std::mem::take(&mut stream.input);
+                #[cfg(windows)]
                 let mix = stream.mix.take();
+                #[cfg(target_os = "android")]
+                let fast = reply.short_frames;
+                #[cfg(windows)]
                 let fast = reply.short_frames && mix.is_none();
                 let worker = thread::Builder::new()
                     .name("mic-input".into())
@@ -207,13 +266,19 @@ impl Controller {
                         }
                         let slots = Arc::new(Semaphore::new(PACKETS));
                         let out = tx.clone();
-                        let capture = audio::capture(&selected, mix, fast, move |packet| {
+                        let send = move |packet| {
                             if let Ok(permit) = slots.clone().try_acquire_owned() {
                                 let event = Event::Packet(id, packet, Arc::new(permit));
                                 let _ = out.send(Data::Microphone(event));
                             }
-                        });
-                        match capture {
+                        };
+                        #[cfg(target_os = "android")]
+                        if let Err(err) = capture_android(id, &tx, &rx, fast, send) {
+                            log::trace!("Android microphone unavailable: {err}");
+                            let _ = tx.send(Data::Microphone(Event::InputUnavailable(id)));
+                        }
+                        #[cfg(windows)]
+                        match audio::capture(&selected, mix, fast, send) {
                             Ok((input, name)) => {
                                 if tx.send(Data::Microphone(Event::Started(id, name))).is_err() {
                                     return;
@@ -233,6 +298,7 @@ impl Controller {
                                 return;
                             }
                         }
+                        #[cfg(windows)]
                         let _ = tx.send(Data::Microphone(Event::Failed(id)));
                     });
                 if let Err(err) = worker {
@@ -254,6 +320,53 @@ impl Controller {
     }
 }
 
+fn encoder() -> hbb_common::ResultType<magnum_opus::Encoder> {
+    use magnum_opus::{Application::LowDelay, Bitrate, Channels::Mono, Encoder};
+
+    let mut encoder = Encoder::new(base::mic_audio::RATE, Mono, LowDelay)?;
+    encoder.set_bitrate(Bitrate::Bits(96_000))?;
+    encoder.set_vbr(true)?;
+    encoder.set_vbr_constraint(true)?;
+    Ok(encoder)
+}
+
+#[cfg(target_os = "android")]
+fn capture_android(
+    id: u64,
+    tx: &UnboundedSender<Data>,
+    rx: &mpsc::Receiver<()>,
+    fast: bool,
+    send: impl Fn(Packet),
+) -> hbb_common::ResultType<()> {
+    use hbb_common::anyhow::{ensure, Context};
+
+    let mut encoder = encoder()?;
+    let (vm, app) = scrap::android::ffi::application_context().context("No Android context")?;
+    let mut seq = 0;
+    base::mic_audio::android::capture(
+        &vm,
+        app.as_obj(),
+        fast,
+        || rx.try_recv() != Err(mpsc::TryRecvError::Empty),
+        |samples| {
+            let at = Instant::now();
+            let opus = encoder.encode_vec(samples, 1275)?;
+            if seq == 0 {
+                let started = Event::Started(id, "Android".into());
+                ensure!(tx.send(Data::Microphone(started)).is_ok(), "Session closed");
+            }
+            seq += 1;
+            send(Packet {
+                at,
+                sequence: seq,
+                opus,
+            });
+            Ok(())
+        },
+    )
+}
+
+#[cfg(windows)]
 struct Downlink {
     id: u64,
     send: mpsc::SyncSender<Packet>,
@@ -261,9 +374,11 @@ struct Downlink {
     worker: thread::JoinHandle<()>,
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 pub(crate) struct Target(Option<Downlink>);
 
+#[cfg(windows)]
 impl Target {
     pub fn on(&self) -> bool {
         self.0.is_some()
@@ -392,8 +507,10 @@ impl Target {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use hbb_common::tokio;
 
+    #[cfg(windows)]
     #[test]
     fn mix_requires_two_explicit_sources_and_never_sends_their_identity() {
         let a = "a".repeat(64);
@@ -441,6 +558,54 @@ mod tests {
         assert!(!voice.microphone().mixed);
     }
 
+    #[cfg(target_os = "android")]
+    #[test]
+    fn phone_capture_requires_consent_and_ignores_late_ready_after_background() {
+        let mut ctl = Controller::default();
+        let mut start = |allowed, busy| ctl.event(Event::SetEnabled(true), allowed, busy);
+        assert_eq!(start(false, false).state, Some("unavailable"));
+        assert_eq!(start(true, true).state, Some("busy"));
+        let request = start(true, false).send.unwrap().take_microphone();
+        assert!(request.short_frames && !request.mixed);
+        assert!(start(true, false).send.is_none());
+        let stop = ctl.event(Event::SetEnabled(false), false, true);
+        assert_eq!(stop.send, Some(control(request.stream_id, Action::CLOSE)));
+        assert!(ctl
+            .event(Event::SetEnabled(false), true, false)
+            .send
+            .is_none());
+        let (tx, mut rx) = hbb_common::tokio::sync::mpsc::unbounded_channel();
+        let late = control(request.stream_id, Action::READY).take_microphone();
+        assert!(ctl.reply(late, &tx).send.is_none());
+        assert!(!ctl.on());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[cfg(target_os = "android")]
+    #[test]
+    fn phone_capture_rejects_expired_ready_or_start_before_the_next_status_tick() {
+        let (tx, mut rx) = hbb_common::tokio::sync::mpsc::unbounded_channel();
+        for ready in [true, false] {
+            let mut ctl = Controller::default();
+            let open = ctl
+                .event(Event::SetEnabled(true), true, false)
+                .send
+                .unwrap();
+            let id = open.microphone().stream_id;
+            ctl.0.as_mut().unwrap().requested = Instant::now() - START_TIMEOUT;
+            let update = if ready {
+                ctl.reply(control(id, Action::READY).take_microphone(), &tx)
+            } else {
+                ctl.event(Event::Started(id, "Android".into()), true, false)
+            };
+            assert_eq!(update.state, Some("failed"));
+            assert_eq!(update.send, Some(control(id, Action::CLOSE)));
+            assert!(!ctl.on());
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[cfg(windows)]
     #[test]
     fn missing_input_closes_stream_and_late_events_do_not_reopen_it() {
         let mut ctl = Controller::default();
@@ -467,10 +632,11 @@ mod tests {
     #[test]
     fn only_current_live_packets_are_sent_and_slots_are_released() {
         let mut controller = Controller::default();
-        let open = controller
-            .event(Event::Toggle("chosen".into()), true, false)
-            .send
-            .unwrap();
+        #[cfg(windows)]
+        let start = Event::Toggle("chosen".into());
+        #[cfg(target_os = "android")]
+        let start = Event::SetEnabled(true);
+        let open = controller.event(start, true, false).send.unwrap();
         let id = open.microphone().stream_id;
         let slots = Arc::new(Semaphore::new(1));
         let frame = |id, at| {
@@ -498,11 +664,16 @@ mod tests {
         assert_eq!(msg.microphone().action.enum_value(), Ok(Action::AUDIO));
         assert_eq!(msg.microphone().stream_id, id);
         assert_eq!(msg.microphone().sequence, 8);
-        assert_eq!(event(Event::Toggle(String::new())).state, Some("off"));
+        #[cfg(windows)]
+        let stop = Event::Toggle(String::new());
+        #[cfg(target_os = "android")]
+        let stop = Event::SetEnabled(false);
+        assert_eq!(event(stop).state, Some("off"));
         assert!(event(frame(id, Instant::now())).send.is_none());
         assert_eq!(slots.available_permits(), 1);
     }
 
+    #[cfg(windows)]
     #[tokio::test]
     async fn revoke_drops_the_sink_and_rejects_further_packets() {
         let (send, rx) = mpsc::sync_channel(1);

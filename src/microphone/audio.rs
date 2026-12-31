@@ -1,6 +1,7 @@
 use crate::audio_resampler::{AudioResamplerConfig, FixedFrameAudioResampler};
 use base::mic_audio::{self, Block, Playout, RATE as HZ, SAMPLES};
 mod wasapi;
+use super::encoder;
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
     Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedStreamConfig,
@@ -12,7 +13,9 @@ use hbb_common::{
     sha2::{Digest, Sha256},
     ResultType,
 };
-use magnum_opus::{packet, Application::LowDelay, Bitrate, Channels::Mono, Decoder, Encoder};
+use magnum_opus::{packet, Channels::Mono, Decoder};
+#[cfg(test)]
+use magnum_opus::{Application::LowDelay, Encoder};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -608,14 +611,6 @@ fn deliver(tx: &mpsc::SyncSender<Frame>, failed: &AtomicBool, frame: Frame) {
     if let Err(TrySendError::Disconnected(_)) = tx.try_send(frame) {
         failed.store(true, Ordering::Relaxed);
     }
-}
-
-fn encoder() -> ResultType<Encoder> {
-    let mut encoder = Encoder::new(HZ, Mono, LowDelay)?;
-    encoder.set_bitrate(Bitrate::Bits(96_000))?;
-    encoder.set_vbr(true)?;
-    encoder.set_vbr_constraint(true)?;
-    Ok(encoder)
 }
 
 pub(super) fn capture(

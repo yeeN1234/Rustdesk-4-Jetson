@@ -242,6 +242,11 @@ namespace RdUpdate
         {
             try
             {
+#if MOBILE
+                if (args.Length == 2 && args[0] == "--isolated-companion")
+                    return MobileTests.RunCompanion(args[1]);
+                MobileTests.Run();
+#endif
                 ReadPayload();
                 BadInput();
                 Update(true);

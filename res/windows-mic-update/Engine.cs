@@ -251,7 +251,11 @@ namespace RdUpdate {
                         host.Stop();
                         Step("備份原始檔案與設定，逐檔核對", 24);
                         Snapshot(files, previous, running);
+#if P04
+                        Step("更新 RustDesk Nexus 遠端桌面與音訊元件", 41);
+#else
                         Step("更新 RustDesk 程式與音訊元件", 41);
+#endif
                         foreach (var f in changed) {
                             Require((File.Exists(f.Target) ? DigestFile(f.Target) : null) == f.OldDigest,
                                 "更新期間有其他程式改動安裝檔。");

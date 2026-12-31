@@ -5,6 +5,8 @@ import '../consts.dart';
 import 'platform_model.dart';
 
 const kMicrophoneRedirection = 'microphone-redirection';
+const kStartMicrophone = 'microphone-redirection-start';
+const kStopMicrophone = 'microphone-redirection-stop';
 const kAllowMicrophoneRedirection = 'allow-microphone-redirection';
 const kMicrophoneInput = 'microphone-redirection-input';
 const kMicrophoneInputs = 'microphone-redirection-inputs';
@@ -132,6 +134,16 @@ const _labels = {
     'End the voice call before sending microphone audio.',
     '請先結束語音通話，再傳送麥克風聲音。',
     '请先结束语音通话，再发送麦克风声音。'
+  ),
+  'stop_for_call': (
+    'Stop microphone redirection before starting a voice call.',
+    '請先停止麥克風直通，再發起語音通話。',
+    '请先停止麦克风重定向，再发起语音通话。'
+  ),
+  'phone_permission': (
+    'Allow microphone access in Android app settings to send audio.',
+    '請在 Android 應用程式設定中允許使用麥克風。',
+    '请在 Android 应用设置中允许使用麦克风。'
   ),
   'busy': ('Microphone redirection is busy.', '麥克風直通使用中。', '麦克风重定向正在使用中。'),
   'unavailable': (

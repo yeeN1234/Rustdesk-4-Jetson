@@ -14,7 +14,7 @@ use crate::{
 fn input_kind(data: &Data) -> base::latency::InputKind {
     use base::latency::InputKind::*;
     match data {
-        #[cfg(all(windows, feature = "flutter"))]
+        #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
         Data::Microphone(_) => Interactive,
         Data::Message(msg) => match &msg.union {
             Some(message::Union::MouseEvent(m)) if m.mask == 0 && m.modifiers.is_empty() => Motion,
@@ -95,7 +95,7 @@ pub struct Remote<T: InvokeUiSession> {
     sender: mpsc::UnboundedSender<Data>,
     // Stop sending local audio to remote client.
     stop_voice_call_sender: Option<std::sync::mpsc::Sender<()>>,
-    #[cfg(all(windows, feature = "flutter"))]
+    #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
     microphone: crate::microphone::Controller,
     voice_call_request_timestamp: Option<NonZeroI64>,
     read_jobs: Vec<fs::TransferJob>,
@@ -167,7 +167,7 @@ impl<T: InvokeUiSession> Remote<T> {
             data_count: Arc::new(AtomicUsize::new(0)),
             video_format: CodecFormat::Unknown,
             stop_voice_call_sender: None,
-            #[cfg(all(windows, feature = "flutter"))]
+            #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
             microphone: Default::default(),
             voice_call_request_timestamp: None,
             elevation_requested: false,
@@ -427,7 +427,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 continue;
                             }
                             fps_instant = now;
-                            #[cfg(all(windows, feature = "flutter"))]
+                            #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
                             if self.microphone.expired() {
                                 let update = self.microphone.stop("failed");
                                 self.update_microphone(update, &mut peer).await;
@@ -465,7 +465,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 log::debug!("Exit io_loop of id={}", self.handler.get_id());
-                #[cfg(all(windows, feature = "flutter"))]
+                #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
                 if self.microphone.on() {
                     self.microphone.stop("off");
                     self.handler.lc.write().unwrap().microphone_input = None;
@@ -801,7 +801,7 @@ impl<T: InvokeUiSession> Remote<T> {
         });
     }
 
-    #[cfg(all(windows, feature = "flutter"))]
+    #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
     async fn update_microphone(&mut self, update: crate::microphone::Update, peer: &mut Stream) {
         if let Some(state) = update.state {
             self.handler.lc.write().unwrap().microphone_input =
@@ -820,9 +820,9 @@ impl<T: InvokeUiSession> Remote<T> {
 
     async fn handle_msg_from_ui(&mut self, data: Data, peer: &mut Stream) -> bool {
         match data {
-            #[cfg(all(windows, feature = "flutter"))]
+            #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
             Data::Microphone(event) => {
-                let allowed = !matches!(event, crate::microphone::Event::Toggle(_) | crate::microphone::Event::StartMix(_))
+                let allowed = !event.requests_capture()
                     || (self.is_connected
                         && peer.is_secured()
                         && self.handler.is_default()
@@ -840,7 +840,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.update_microphone(update, peer).await;
             }
             Data::Close => {
-                #[cfg(all(windows, feature = "flutter"))]
+                #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
                 if self.microphone.on() {
                     let update = self.microphone.stop("off");
                     self.update_microphone(update, peer).await;
@@ -1451,7 +1451,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.elevation_requested = true;
             }
             Data::NewVoiceCall => {
-                #[cfg(all(windows, feature = "flutter"))]
+                #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
                 if self.microphone.on() {
                     self.handler
                         .on_voice_call_closed("Stop microphone redirection first.");
@@ -1859,7 +1859,7 @@ impl<T: InvokeUiSession> Remote<T> {
     async fn handle_msg_from_peer(&mut self, data: &[u8], peer: &mut Stream) -> bool {
         if let Ok(msg_in) = Message::parse_from_bytes(&data) {
             match msg_in.union {
-                #[cfg(all(windows, feature = "flutter"))]
+                #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
                 Some(message::Union::Microphone(reply)) => {
                     let update = self.microphone.reply(reply, &self.sender);
                     self.update_microphone(update, peer).await;
@@ -2462,7 +2462,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 self.handler.set_permission("clipboard", p.enabled);
                             }
                             Ok(Permission::Audio) => {
-                                #[cfg(all(windows, feature = "flutter"))]
+                                #[cfg(all(any(windows, target_os = "android"), feature = "flutter"))]
                                 if !p.enabled && self.microphone.on() {
                                     let update = self.microphone.stop("denied");
                                     self.update_microphone(update, peer).await;

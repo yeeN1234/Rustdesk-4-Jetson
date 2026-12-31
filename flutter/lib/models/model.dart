@@ -1482,7 +1482,7 @@ class FfiModel with ChangeNotifier {
       Map<String, dynamic> features = json.decode(evt['features']);
       _pi.features.privacyMode = features['privacy_mode'] == true;
       _pi.features.microphoneRedirection = !isWeb &&
-          isWindows &&
+          (isWindows || (isAndroid && androidVersion >= 23)) &&
           connType == ConnType.defaultConn &&
           isPeerWindows &&
           features['microphone_redirection'] == true;

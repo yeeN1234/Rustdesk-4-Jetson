@@ -8,7 +8,9 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
+import 'package:flutter_hbb/mobile/widgets/microphone_button.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
+import 'package:flutter_hbb/models/microphone_redirection.dart';
 import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
@@ -188,6 +190,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
+    _stopAndroidMicrophone();
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,
@@ -227,6 +230,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
+    } else {
+      _stopAndroidMicrophone();
+    }
+  }
+
+  void _stopAndroidMicrophone() {
+    if (isAndroid && gFFI.ffiModel.pi.features.microphoneRedirection) {
+      unawaited(stopMobileMicrophone(gFFI));
     }
   }
 
@@ -605,6 +616,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   Widget getBottomAppBar() {
     final ffiModel = Provider.of<FfiModel>(context);
+    final hasMic = isAndroid && ffiModel.pi.features.microphoneRedirection;
+    // Keep stop and collapse reachable even on narrow phones.
+    Widget actions(Widget row) => hasMic
+        ? Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: row))
+        : row;
     return BottomAppBar(
       elevation: 10,
       color: MyTheme.accent,
@@ -612,7 +628,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         mainAxisSize: MainAxisSize.max,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          Row(
+          actions(Row(
               children: <Widget>[
                     IconButton(
                       color: Colors.white,
@@ -693,7 +709,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                         showActions(widget.id);
                       },
                     ),
-                  ]),
+                  ])),
+          if (hasMic) MobileMicrophoneButton(ffi: gFFI),
           Obx(() => IconButton(
                 color: Colors.white,
                 icon: Icon(Icons.expand_more),
@@ -731,6 +748,21 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         if (gFFI.ffiModel.touchMode)
           FloatingMouse(
             ffi: gFFI,
+          ),
+        if (isAndroid && (!_showBar || _showGestureHelp))
+          Positioned(
+            left: 8,
+            top: 8,
+            child: Selector<FfiModel, bool>(
+              selector: (_, model) => model.sendingMicrophone,
+              builder: (_, sending, __) => sending
+                  ? Material(
+                      shape: const CircleBorder(),
+                      color: MyTheme.accent,
+                      child: MobileMicrophoneButton(ffi: gFFI),
+                    )
+                  : const SizedBox.shrink(),
+            ),
           ),
       ]);
 
@@ -891,7 +923,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   showChatOptions(String id) async {
-    onPressVoiceCall() => bind.sessionRequestVoiceCall(sessionId: sessionId);
+    onPressVoiceCall() {
+      if (gFFI.ffiModel.sendingMicrophone) {
+        showToast(microphoneText('stop_for_call'));
+        return;
+      }
+      bind.sessionRequestVoiceCall(sessionId: sessionId);
+    }
     onPressEndVoiceCall() => bind.sessionCloseVoiceCall(sessionId: sessionId);
 
     makeTextMenu(String label, Widget icon, VoidCallback onPressed,

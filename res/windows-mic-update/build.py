@@ -19,10 +19,10 @@ HASH = '3d4519de369930399e95bafcc77dc8e0023abdd5ab291d0f7d410f3ec7e53f75'
 PRODUCT = 'rustdesk-nexus-1.5.5-r12-windows-x64-audio-update.exe'
 
 
-def check_payload():
-    if hashlib.sha256(PACKAGE.read_bytes()).hexdigest() != HASH:
+def check_payload(package=PACKAGE, digest=HASH):
+    if hashlib.sha256(package.read_bytes()).hexdigest() != digest:
         raise ValueError('Release does not match the reviewed ZIP')
-    with ZipFile(PACKAGE) as z:
+    with ZipFile(package) as z:
         items = z.namelist()
         if (len(items) != 91 or len(set(x.lower() for x in items)) != 91
                 or not all(x.startswith(PREFIX) for x in items) or z.testzip()):
@@ -56,21 +56,32 @@ def check_payload():
         return dates.pop().decode('ascii'), len(items)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--test-only', action='store_true')
-    args = parser.parse_args()
-    date, count = check_payload()
-    OUT.mkdir(parents=True, exist_ok=True)
-    checks = WORK / 'updater-checks'
+def build(*, package=PACKAGE, digest=HASH, version=VERSION, product_name=PRODUCT,
+          out=OUT, checks=WORK / 'updater-checks', test_only=False, p04=False, mobile=False):
+    date, count = check_payload(package, digest)
+    out.mkdir(parents=True, exist_ok=True)
     checks.mkdir(parents=True, exist_ok=True)
     gen = checks / 'Build.cs'
+    manifest = HERE / 'updater.manifest'
+    pins = ''
+    if mobile:
+        if not p04 or version != '1.5.5.80':
+            raise ValueError('Mobile updates require the P0.4 baseline and the reviewed 1.5.5.80 release')
+        with ZipFile(package) as zip_file:
+            for field, filename in [('Core', 'librustdesk.dll'), ('Desktop', 'rustdesk.exe')]:
+                pin = hashlib.sha256(zip_file.read(PREFIX + filename)).hexdigest().upper()
+                pins += f'        public const string {field}Hash = "{pin}";\n'
+        metadata = manifest.read_text(encoding='utf-8').replace(
+            'version="1.5.5.75"', f'version="{version}"', 1).replace(
+            'RustDesk.Microphone.Updater', 'RustDesk.Nexus.Mobile.Updater', 1)
+        manifest = checks / 'mobile.manifest'
+        manifest.write_text(metadata, encoding='utf-8')
     gen.write_text(f'''namespace RdUpdate {{
     static class Build {{
-        public const string Date = "{date}", Sha256 = "{HASH.upper()}",
-            Prefix = "{PREFIX}", Version = "{VERSION}";
+        public const string Date = "{date}", Sha256 = "{digest.upper()}",
+            Prefix = "{PREFIX}", Version = "{version}";
         public const int Count = {count};
-    }}
+{pins}    }}
 }}
 ''', encoding='utf-8')
     csc = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
@@ -78,25 +89,40 @@ def main():
             '/codepage:65001', '/reference:System.IO.Compression.dll',
             '/reference:System.ServiceProcess.dll', '/reference:System.Management.dll',
             '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
-            '/resource:' + str(PACKAGE) + ',payload.zip']
+            '/resource:' + str(package) + ',payload.zip']
+    if p04:
+        base.append('/define:P04')
     sources = [str(gen), str(HERE/'Engine.cs'), str(HERE/'WindowsHost.cs')]
+    if mobile:
+        base.append('/define:MOBILE')
+        sources.append(str(HERE / 'MobileMigration.cs'))
+    test_sources = [str(HERE / 'Tests.cs')]
+    if mobile:
+        test_sources.append(str(HERE / 'MobileTests.cs'))
     test = checks / 'Updater.Tests.exe'
-    subprocess.run(base + ['/target:exe', '/define:TEST', '/out:' + str(test),
-                           str(HERE/'Tests.cs')] + sources, cwd=OUT, check=True)
-    subprocess.run([str(test)], cwd=OUT, check=True)
-    if args.test_only:
+    subprocess.run(base + ['/target:exe', '/define:TEST', '/out:' + str(test)] +
+                   test_sources + sources, cwd=out, check=True)
+    subprocess.run([str(test)], cwd=out, check=True)
+    if test_only:
         return
-    product = OUT / PRODUCT
+    product = out / product_name
     subprocess.run(base + ['/target:winexe', '/out:' + str(product),
-                           '/win32manifest:' + str(HERE/'updater.manifest'),
+                           '/win32manifest:' + str(manifest),
                            '/win32icon:' + str(ROOT/'res/icon.ico'),
-                           str(HERE/'Program.cs')] + sources, cwd=OUT, check=True)
+                           str(HERE/'Program.cs')] + sources, cwd=out, check=True)
     # This verb does not request elevation or stop/open RustDesk.
-    subprocess.run([str(product), '--verify-package'], cwd=OUT, check=True, timeout=60)
+    subprocess.run([str(product), '--verify-package'], cwd=out, check=True, timeout=60)
     digest = hashlib.sha256(product.read_bytes()).hexdigest()
-    (OUT / (product.name + '.sha256')).write_text(
+    (out / (product.name + '.sha256')).write_text(
         digest + '  ' + product.name + '\n', encoding='ascii')
     print('Built', product.name, date, product.stat().st_size, 'bytes', digest)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--test-only', action='store_true')
+    args = parser.parse_args()
+    build(test_only=args.test_only)
 
 
 if __name__ == '__main__':

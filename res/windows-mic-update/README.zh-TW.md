@@ -36,3 +36,39 @@ python -B res/windows-mic-update/build.py
 ```
 
 建置會先以暫存目錄、測試設定和模擬服務驗證更新與回復，再產生 `target/win-mic/updater` 的單一 EXE 及 SHA-256 校驗檔。正式 EXE 的 `--verify-package` 只檢查內嵌套件，`--check-installed` 另做本機安裝、檔案和服務狀態的唯讀檢查。兩者都不執行更新，結束碼 0 表示通過。
+
+### P0.4 遠端桌面更新
+
+`build_p04.py` 保留上述 R12 套件的 Flutter 介面及音訊元件，只替換 `librustdesk.dll`。此版本沿用同一套備份、回復及服務檢查流程，安裝時仍會短暫中斷 RustDesk 連線。請先結束檔案傳輸。
+
+建置端另需 Python 的 `pefile`。預設使用 `target/nexus-p04/release79.dll` 和程式內指定的 SHA-256。若改用其他已核對的 Windows x64 release 核心，請同時指定檔案及獨立驗證的 SHA-256。建置會檢查雜湊、P0 與 R12 功能標記、原有匯出和相依 DLL，並執行更新程式測試。
+
+```powershell
+python -B res/windows-mic-update/build_p04.py
+# 使用已核對的替代核心時執行下列指令
+python -B res/windows-mic-update/build_p04.py --dll $ReleaseDll --sha256 $ReviewedSha256
+```
+
+更新檔和 SHA-256 校驗檔輸出至 `build/RustDesk-Nexus-P04-Windows/`，不會覆寫 R12 的更新檔。版本號 `1.5.5.79` 屬於更新程式，桌面主程式仍顯示 1.5.5。
+
+### 手機連線更新 1.5.5.80
+
+一般使用者可雙擊 `rustdesk-nexus-1.5.5.80-mobile-windows-x64-update.exe`，完成 UAC 確認後等待服務復原和主視窗重開。更新沿用 P0.4 的封裝與回復機制。若要接收 Android 麥克風，請確認 Windows 端已啟用音訊及「允許麥克風直通」，並於錄音應用程式選取 CABLE Output。更新不會開啟麥克風權限或切換音訊裝置。
+
+已開啟 iPhone 聊天輸入的電腦會在原本的 RustDesk 系統匣右鍵選單看到「手機輸入 · 已就緒」，點選可預覽提示。連線時會提示一般聊天、整段輸入、連續聽寫、暫停或單次完成。此功能沿用程式旁既有的空檔 `rustdesk-ios-chat-input.on`，不會自行開啟。未啟用或隱藏系統匣時不顯示此選項。
+
+#### 舊提示工具的移轉與回復
+
+- 更新成功或已是相同版本且通過健康檢查後，原使用者的非升權啟動程序才會核對使用者、工作階段、安裝程式檔、內建提示接收視窗和舊工具。直接以管理員執行會略過個人捷徑。
+- 只移轉已核對過的特定舊程式和啟動捷徑組合。`RustDesk 手機輸入提示.lnk` 會從個人啟動資料夾移到 `%LOCALAPPDATA%\RustDeskInputStatus\RustDesk 手機輸入提示.lnk.backup`。不覆寫既有備份，不執行捷徑，保留原有 EXE。若舊工具正在執行，只向符合檢查的本機使用者行程送出正常結束訊息。
+- 若路徑、版本、帳號或權限無法核對，會保留舊設定並提示。若停止舊工具失敗，程式會嘗試將同一份捷徑原檔移回。若原位置已出現其他捷徑，會保留備份並提示人工確認。這些步驟獨立於主程式更新，不會回復已通過健康檢查的核心。
+- 若日後回復舊核心且必須恢復舊提示工具，在檔案總管輸入 `shell:startup` 開啟自己的啟動資料夾，確認沒有同名捷徑後，將上述備份移回並移除最後的 `.backup` 副檔名。下次登入時會載入舊工具。請勿將個人捷徑或備份傳給別人。
+
+#### 建置
+
+需另外提供從已審查的 Windows 正式建置取得的 `$ReviewedSha256`，預設 DLL 為 `target/nexus-android/win80.dll`。可用 `--dll` 指定相同核對要求的檔案。封裝包含 R12 的 91 個檔案，僅替換 Windows 核心，沿用 P0.4 的介面、相依項目與量測版排除檢查，另查驗內建手機輸入提示。成品和校驗檔位於 `build/RustDesk-Nexus-Mobile-Windows/`。建置測試使用隔離的暫存資料夾及模擬舊工具，不會存取真實啟動捷徑。
+
+```powershell
+python -B res/windows-mic-update/build_mobile.py --sha256 $ReviewedSha256 --test-only
+python -B res/windows-mic-update/build_mobile.py --sha256 $ReviewedSha256
+```

@@ -98,9 +98,10 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId "com.carriez.flutter_hbb"
-        minSdkVersion 22
+        // The Nexus build installs alongside the original app. Keep the namespace and JNI names.
+        def nexusMobile = project.findProperty("nexusMobile") == "true"
+        applicationId nexusMobile ? "org.rustdesknexus.mobile" : "com.carriez.flutter_hbb"
+        minSdkVersion nexusMobile ? 23 : 22
         targetSdkVersion 36
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName

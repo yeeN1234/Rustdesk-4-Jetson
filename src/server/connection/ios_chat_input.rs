@@ -62,9 +62,9 @@ impl Mode {
             log::trace!("Cannot locate iOS chat input switch");
             return Self::Disabled;
         };
-        let flag = exe.with_file_name("rustdesk-ios-chat-input.on");
+        let flag = exe.with_file_name(crate::tray::ios_input::MARKER);
         match tokio::fs::metadata(flag).await {
-            Ok(m) if m.is_file() && m.len() == 0 => {
+            Ok(m) if crate::tray::ios_input::enabled(&m) => {
                 Self::Chat.notify(false);
                 Self::Chat
             }
@@ -90,21 +90,7 @@ impl Mode {
             Self::Continuous => 3,
             Self::Paused => 4,
         };
-        let name: Vec<u16> = "RustDesk.iOSInput.Status.v2\0".encode_utf16().collect();
-        unsafe {
-            let window = FindWindowExW(
-                HWND_MESSAGE,
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                name.as_ptr(),
-            );
-            if !window.is_null() && PostMessageW(window, WM_APP + 0x355, code, 0) == 0 {
-                log::trace!(
-                    "Could not display iOS input status: {}",
-                    std::io::Error::last_os_error()
-                );
-            }
-        }
+        crate::tray::ios_input::notify(code);
     }
 
     fn loses_focus(&self, msg: &Message) -> bool {

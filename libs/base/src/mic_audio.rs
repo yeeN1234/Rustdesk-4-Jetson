@@ -1,5 +1,8 @@
 //! PCM utilities shared by the Windows redirection path and its offline tests.
 //! No device I/O, locks, heap allocation, or wall clock on the render path.
+#[cfg(target_os = "android")]
+pub mod android;
+
 pub const RATE: u32 = 48_000;
 pub const SAMPLES: usize = RATE as usize / 100;
 pub type Block = [f32; SAMPLES];

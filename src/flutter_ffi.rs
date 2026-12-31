@@ -3045,6 +3045,11 @@ pub fn main_set_common(_key: String, _value: String) {
 
 pub fn session_set_common(session_id: SessionID, key: String, value: String) {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
+        #[cfg(target_os = "android")]
+        if key == "microphone-redirection-start" || key == "microphone-redirection-stop" {
+            s.set_mobile_microphone(key == "microphone-redirection-start");
+            return;
+        }
         #[cfg(windows)]
         if key == "microphone-redirection-start-mix" {
             if let Some(mix) = crate::microphone::Mix::parse(&value) {
@@ -3074,7 +3079,7 @@ pub fn session_get_common(
     #[allow(unused_variables)] param: String,
 ) -> Option<String> {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "android"))]
         if key == "microphone-redirection-active-input" {
             return s.lc.read().unwrap().microphone_input.clone();
         }

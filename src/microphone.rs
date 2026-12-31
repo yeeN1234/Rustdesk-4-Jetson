@@ -369,8 +369,9 @@ fn capture_android(
 #[cfg(windows)]
 struct Downlink {
     id: u64,
-    send: mpsc::SyncSender<Packet>,
+    // Invalidate the render callback before waking the worker on disconnect.
     _live: Arc<()>,
+    send: mpsc::SyncSender<Packet>,
     worker: thread::JoinHandle<()>,
 }
 
@@ -454,7 +455,7 @@ impl Target {
                     let _ = ready.send((Action::BUSY, false));
                     return;
                 };
-                let mut output = match audio::playback_for(short, mixed) {
+                let mut output = match audio::playback_for(short, mixed, current.clone()) {
                     Ok(Some(output)) => output,
                     Ok(None) => {
                         let _ = ready.send((Action::BUSY, false));
@@ -470,7 +471,7 @@ impl Target {
                     return;
                 }
                 while let Ok(packet) = rx.recv_timeout(START_TIMEOUT) {
-                    if current.upgrade().is_none() || output.failed() {
+                    if current.strong_count() == 0 || output.failed() {
                         break;
                     }
                     if packet.at.elapsed() <= MAX_AGE {
@@ -480,6 +481,8 @@ impl Target {
                         }
                     }
                 }
+                // Only this dedicated worker may wait for the virtual cable.
+                output.finish();
             });
         let worker = match worker {
             Ok(worker) => worker,

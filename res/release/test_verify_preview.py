@@ -1,17 +1,51 @@
 """Offline negative checks for the local release preview. No installer is launched."""
 from io import BytesIO
 from pathlib import Path
+import re
 import tarfile
 import struct
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import mac_preflight
 import verify_preview as v
 
 
 class Preview(unittest.TestCase):
+    def test_nexus_release_and_compatibility_versions(self):
+        nexus = (v.ROOT / "VERSION").read_text().strip()
+        self.assertRegex(nexus, r"^\d+\.\d+\.\d+$")
+        pubspec = (v.ROOT / "flutter/pubspec.yaml").read_text(encoding="utf-8")
+        version = re.search(r"^version: (\d+\.\d+\.\d+)\+(\d+)$", pubspec, re.M)
+        self.assertIsNotNone(version)
+        self.assertEqual(version[1], nexus)
+        # Flutter adds 2000 for a split arm64-v8a APK. The previous .81 was 2081.
+        self.assertGreater(int(version[2]) + 2000, 2081)
+        cargo = (v.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        upstream = re.search(r'^version = "([\d.]+)"', cargo, re.M)[1]
+        self.assertIn("RustDesk " + upstream, (v.ROOT / "flutter/lib/branding.dart").read_text(encoding="utf-8"))
+
+    def test_android_rejects_changed_registrant_uri_even_with_same_size(self):
+        with TemporaryDirectory() as tmp:
+            original = Path(tmp) / "libapp.so"
+            apk = Path(tmp) / "app.apk"
+            data = (b"\x7fELF\x02\x01" + bytes(10) + struct.pack("<HH", 3, 183)
+                    + b"file:///build1/.dart_tool/flutter_build/dart_plugin_registrant.dart")
+            original.write_bytes(data)
+            with ZipFile(apk, "w") as archive:
+                archive.writestr("lib/arm64-v8a/libapp.so", data)
+            self.assertEqual(v.android_arm64(apk, original)["flutter_aot_sha256"], v.sha(data))
+            with ZipFile(apk, "w") as archive:
+                archive.writestr("lib/arm64-v8a/libapp.so", data.replace(b"build1", b"build2"))
+            with self.assertRaisesRegex(ValueError, "Flutter AOT differs"):
+                v.android_arm64(apk, original)
+            with ZipFile(apk, "w") as archive:
+                archive.writestr("lib/x86_64/libapp.so", data)
+            with self.assertRaisesRegex(ValueError, "one ARM64"):
+                v.android_arm64(apk, original)
+
     def test_preview_notes_list_only_the_reviewed_artifacts(self):
         builds = [dict(platform=p, kind=k, file=f, sha256=h)
                   for p, (k, f, h) in v.PREVIEW_FILES.items()]
@@ -42,7 +76,8 @@ class Preview(unittest.TestCase):
                 v.preview_notes({"builds": rows})
 
     def test_jetson_download_prefix_is_independent_of_package_id(self):
-        version = (v.ROOT / "VERSION").read_text().strip() + ".6"
+        nexus = (v.ROOT / "VERSION").read_text().strip()
+        legacy = "1.5.5-jetson.0.4.1.6"
         core = (b"\x7fELF\x02\x01" + bytes(10) + struct.pack("<HH", 3, 183)
                 + b"rustdesk_core_main\0wire_session_toggle_option\0GLIBC_2.27\0"
                 + b"nvv4l2h265enc nvv4l2h264enc nvv4l2vp8enc nvvidconv")
@@ -51,18 +86,24 @@ class Preview(unittest.TestCase):
             item = tarfile.TarInfo("./usr/share/rustdesk/lib/librustdesk.so")
             item.size = len(core)
             archive.addfile(item, BytesIO(core))
-        for prefix in ("rustdesk-nexus", "rustdesk"):
-            with (self.subTest(prefix=prefix),
+        for version, name in [(nexus, f"rustdesk-nexus-{nexus}-jetson-arm64.deb"),
+                              (legacy, f"rustdesk-nexus-{legacy}-arm64.deb"),
+                              (legacy, f"rustdesk-{legacy}-arm64.deb")]:
+            with (self.subTest(name=name),
                   patch.object(v.subprocess, "check_output", side_effect=["arm64", "rustdesk", version]),
                   patch.object(v.subprocess, "Popen") as popen):
                 proc = popen.return_value.__enter__.return_value
                 proc.stdout = BytesIO(data.getvalue())
                 proc.wait.return_value = 0
-                result = v.jetson(Path(f"{prefix}-{version}-arm64.deb"))
+                result = v.jetson(Path(name))
+                self.assertEqual(result["version"], version)
                 self.assertEqual(result["core_sha256"], v.sha(core))
+        with patch.object(v.subprocess, "check_output", side_effect=["arm64", "rustdesk", nexus]):
+            with self.assertRaisesRegex(ValueError, "filename"):
+                v.jetson(Path(f"rustdesk-nexus-{nexus}-arm64.deb"))
         with patch.object(v.subprocess, "check_output", side_effect=["arm64", "rustdesk-nexus"]):
             with self.assertRaisesRegex(ValueError, "Not RustDesk"):
-                v.jetson(Path(f"rustdesk-nexus-{version}-arm64.deb"))
+                v.jetson(Path(f"rustdesk-nexus-{nexus}-jetson-arm64.deb"))
 
     def test_mac_permissions_depend_on_capture_mode(self):
         info = {"CFBundlePackageType": "APPL", "NSMicrophoneUsageDescription": "Test microphone"}
@@ -133,6 +174,19 @@ class Preview(unittest.TestCase):
         for files in (v.PREVIEW_FILES, v.LEGACY_PREVIEW_FILES):
             with self.subTest(name=files["ubuntu-x64"][1]):
                 self.assertIn(files["ubuntu-x64"][2], script)
+
+    def test_ubuntu_rejects_renamed_legacy_metadata(self):
+        version, root = v.ubuntu_release()
+        self.assertEqual(root, f"rustdesk-nexus-{version}-ubuntu-x64")
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / (root + ".tar.xz")
+            with tarfile.open(path, "w:xz", preset=0) as archive:
+                old = b'{"version":"1.5.5"}'
+                item = tarfile.TarInfo(root + "/" + v.UBUNTU_METADATA)
+                item.size = len(old)
+                archive.addfile(item, BytesIO(old))
+            with self.assertRaisesRegex(ValueError, "Flutter version does not match"):
+                v.ubuntu(path)
 
     def test_archive_excludes_links_traversal_and_private_data(self):
         with self.assertRaisesRegex(ValueError, "regular files"):

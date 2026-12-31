@@ -2,7 +2,24 @@
 
 RustDesk Nexus 是基於 RustDesk 的非官方社群分支。這份離線更新適用於已有 Windows x64 Flutter 安裝版、已註冊 RustDesk 服務的電腦。這是本機開發版，未使用程式碼簽章。請確認檔案來源並核對校驗值。
 
-**本次兩台都更新**，使用同一個 `rustdesk-nexus-1.5.5-r12-windows-x64-audio-update.exe`。只更新一端時，舊版不會協商 5 ms 音訊。這份更新不含驅動，不會把 VB-CABLE 改名，也不會更改 Windows 預設裝置。
+## RustDesk Nexus 2.0.0
+
+下載 `rustdesk-nexus-2.0.0-windows-x64-update.exe` 後，先核對同一頁的 SHA256SUMS。這是既有 Windows x64 Flutter 安裝的更新程式。請在可操作本機桌面時執行，核對 UAC 提示後再確認。更新會備份舊程式、保留 ID 和設定並重啟服務，現有連線會短暫中斷。麥克風直通須另外安裝相容的虛擬音訊裝置。
+
+建置需安裝 Python 的 `pefile`。請指定重新編譯的核心及完整 Flutter ZIP，並分別提供審查過的 SHA-256。ZIP 沿用 R12 的 91 個相對路徑與顯示驅動支援 DLL。更新程式會核對新介面、核心、桌面程式版本及專案根目錄的 `VERSION`。對外版本為 `2.0.0`，更新程式的 Windows 檔案版本為 `2.0.0.0`。防降版檢查採桌面執行檔的實際版本。輸出目錄為 `build/RustDesk-Nexus-2.0.0/windows/`。
+
+```powershell
+python -B res/windows-mic-update/build_mobile.py --dll $ReleaseDll --sha256 $ReviewedSha256 --bundle $Bundle --bundle-sha256 $BundleSha256 --test-only
+python -B res/windows-mic-update/build_mobile.py --dll $ReleaseDll --sha256 $ReviewedSha256 --bundle $Bundle --bundle-sha256 $BundleSha256
+```
+
+### 2.0.0 的 Windows 建置環境
+
+使用獨立的通用工作目錄及套件快取。Rust 的 `--remap-path-prefix` 涵蓋來源及使用者目錄，連結器用 `/PDBALTPATH:%_PDB%`。建置前只在獨立快取的 `flutter_custom_cursor/windows/flutter_custom_cursor_plugin.cpp` 將載入固定範例路徑 `mouse.png` 的 `::LoadCursorFromFileA(...)` 改為 `::LoadCursor(nullptr, IDC_ARROW)`，使用系統箭頭。保留其餘游標處理。請先重新編譯，再掃描封裝內各檔案。不可直接改寫 Flutter AOT 內容或已簽署的顯示支援 DLL。
+
+## 歷史版本 R12
+
+兩台電腦使用同一個 `rustdesk-nexus-1.5.5-r12-windows-x64-audio-update.exe`。只更新一端時，舊版不會協商 5 ms 音訊。這份更新不含驅動，不會把 VB-CABLE 改名，也不會更改 Windows 預設裝置。
 
 舊檔 `RustDesk-Audio-Update-1.5.5-r12-x64.exe` 與新版更新程式內含同一份已驗證的 r12 程式。更新程式的標題及檔名已更名，請按各自的校驗檔核對。原本的客戶端仍可能顯示 RustDesk，已完成 r12 更新的電腦不需要為了更名再安裝。
 
@@ -66,9 +83,9 @@ python -B res/windows-mic-update/build_p04.py --dll $ReleaseDll --sha256 $Review
 
 #### 建置
 
-需另外提供從已審查的 Windows 正式建置取得的 `$ReviewedSha256`，預設 DLL 為 `target/nexus-android/win80.dll`。可用 `--dll` 指定相同核對要求的檔案。封裝包含 R12 的 91 個檔案，僅替換 Windows 核心，沿用 P0.4 的介面、相依項目與量測版排除檢查，另查驗內建手機輸入提示。成品和校驗檔位於 `build/RustDesk-Nexus-Mobile-Windows/`。建置測試使用隔離的暫存資料夾及模擬舊工具，不會存取真實啟動捷徑。
+重跑舊版建置時需指定 `--legacy 1.5.5.80` 或 `--legacy 1.5.5.82`，並提供該版已審查核心的 SHA-256。僅 .80 預設使用 `target/nexus-android/win80.dll`。封裝包含 R12 的 91 個檔案，僅替換 Windows 核心，沿用 P0.4 的介面、相依項目與量測版排除檢查，另查驗內建手機輸入提示。建置測試使用隔離的暫存資料夾及模擬舊工具，不會存取真實啟動捷徑。已發布檔案的校驗值以原 Release 為準。
 
 ```powershell
-python -B res/windows-mic-update/build_mobile.py --sha256 $ReviewedSha256 --test-only
-python -B res/windows-mic-update/build_mobile.py --sha256 $ReviewedSha256
+python -B res/windows-mic-update/build_mobile.py --legacy 1.5.5.80 --sha256 $ReviewedSha256 --test-only
+python -B res/windows-mic-update/build_mobile.py --legacy 1.5.5.82 --dll $ReleaseDll82 --sha256 $ReviewedSha25682 --test-only
 ```

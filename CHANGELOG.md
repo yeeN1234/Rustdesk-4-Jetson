@@ -2,14 +2,19 @@
 
 RustDesk Nexus 是基於 [RustDesk](https://github.com/rustdesk/rustdesk) 的非官方社群分支。
 
-## 未發行
+## [2.0.0](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v2.0.0)
+
+- 從 2.0.0 起各平台共用 Nexus 版本號，正式標籤採用 `v2.0.0` 格式。RustDesk 1.5.5 仍是上游基底及連線協商版本。
+- Windows 接收端停止麥克風直通後會先送出靜音，減少 VB-CABLE 再次播放舊音訊片段的情況。更新程式核對完整 Flutter 套件和桌面執行檔版本。
+- Android ARM64 保留原本的獨立套件識別，建置時保留 Flutter 外掛註冊內容，避免只輸入 ID 時因讀不到設定而顯示離線。
+- Jetson Nano 和 Orin NX 共用專用 ARM64 DEB。Ubuntu x64 另提供可攜版。各平台新舊版本的測試結果分開列在發行頁。
 
 - 專案由 RustDesk for Jetson 更名為 RustDesk Nexus。新 Release 的下載檔以 `rustdesk-nexus-` 開頭，既有標籤、版本、檔名與下載連結保留。
 - 介面顯示名稱與安裝識別分開。沿用 RustDesk 服務、套件識別和設定位置，保留原有 ID、伺服器及連線設定。
 
 ### Jetson 版本沿革
 
-版本號格式：`官方版本-jetson.自己的版本`（大版本.新功能.修正），例如 `1.5.5-jetson.0.3.0`；0.2.x 是 `官方版本-nano.自己的版本`，例如 `1.5.3-nano.0.2.0`。
+舊版 Jetson 採用 `官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.3.0`。0.2.x 使用 `官方版本-nano.自己的版本`，例如 `1.5.3-nano.0.2.0`。
 程式內建的版本號維持官方的版本。0.1.x 以官方 1.2.0 為基底（tag `v0.1.0`～`v0.1.2`），紀錄在本檔最後，當時的文件與補丁在 `jetson/archive-1.2.0/`。
 
 ## 0.4.1（RustDesk 1.5.5）— 2026-12-23

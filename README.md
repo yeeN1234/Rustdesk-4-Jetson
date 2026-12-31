@@ -18,14 +18,17 @@ Hardware encoding for Jetson and microphone redirection with optional mixing on 
 
 ## Releases and platform support
 
+**[RustDesk Nexus 2.0.0 downloads and test coverage](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v2.0.0)** · Based on RustDesk 1.5.5. Check the platform, architecture and validation notes before downloading. The [previous preview](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v1.5.5-nexus.80) retains Windows .82 and Android .81.
+
 Previously known as RustDesk for Jetson, RustDesk Nexus is maintained independently. Use [this fork’s Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) for published builds. The repository still uses its original URL. The upstream RustDesk team does not publish or support this fork.
 
 | Platform | Status | Details |
 |---|---|---|
 | Jetson Nano and Orin NX | Released ARM64 `.deb` | [Install](#install) · [Tegra encoding and benchmarks](#measured-results) |
-| Windows x64 | Local development preview | [Microphone selection and mixing](docs/windows-microphone-redirection.zh-TW.md) · [Latency tests](docs/audio-transport.zh-TW.md) · [Update and rollback](res/windows-mic-update/README.zh-TW.md) |
+| Windows x64 | Update preview for existing installations | [Microphone selection and mixing](docs/windows-microphone-redirection.zh-TW.md) · [Latency tests](docs/audio-transport.zh-TW.md) · [Update and rollback](res/windows-mic-update/README.zh-TW.md) |
+| Android ARM64 | Controller preview | [ID connections and microphone redirection](docs/android-microphone.zh-TW.md) |
 | Ubuntu x64 | Portable preview | [22.04 and 24.04 test coverage and limitations](res/release/UBUNTU.zh-TW.md) |
-| macOS | Validation planned | [Cross-platform release plan](docs/cross-platform-release.zh-TW.md) |
+| macOS | Upstream comparison only, no Nexus installer | [Intel Mac mini results](docs/mac-mini-intel.zh-TW.md) |
 
 **Upgrading after the rename.** New release titles begin with `RustDesk Nexus` and downloadable packages use the `rustdesk-nexus-` prefix. Existing release links and filenames remain valid. The service, executable and configuration paths keep their RustDesk identifiers so an in-place upgrade uses your existing ID and settings. Keep the current installation and configuration in place. [Release and compatibility notes](docs/cross-platform-release.zh-TW.md) are in Traditional Chinese, as are the preview guides.
 
@@ -78,11 +81,11 @@ The benchmarks below cover previous Jetson releases. For a 1080p animation, the 
 
 ## Install
 
-New builds use `rustdesk-nexus-<version>-arm64.deb`. Use the exact filename and SHA256SUMS from the [release](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases). The example below installs the published 0.4.1 build, which predates the rename and uses `rustdesk-<version>-arm64.deb`. Releases through 0.2.15 used `rustdesk-<version>-jetson-arm64.deb`.
+Download the Jetson DEB and SHA256SUMS from the [2.0.0 release](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v2.0.0) into the same directory. Verify the checksum before installing.
 
 ```bash
-sha256sum rustdesk-1.5.5-jetson.0.4.1-arm64.deb    # compare with SHA256SUMS from the release (optional)
-sudo apt install ./rustdesk-1.5.5-jetson.0.4.1-arm64.deb
+grep '  rustdesk-nexus-2\.0\.0-jetson-arm64\.deb$' SHA256SUMS | sha256sum -c - &&
+  sudo apt install ./rustdesk-nexus-2.0.0-jetson-arm64.deb
 systemctl is-active rustdesk                        # prints "active" when the install worked
 ```
 
@@ -263,7 +266,9 @@ Side effect: other programs that ask for Cantarell get this font. Undo with `sud
 
 ## Versioning
 
-`<upstream version>-jetson.<own version>`, for example `1.5.5-jetson.0.4.1` (up to 0.2.15: `-nano.`, for example `1.5.3-nano.0.2.15`): the first part follows official RustDesk, the second is this project's major.feature.fix, which does not restart when the upstream base changes. The version built into the program stays at the official one (1.5.5), which peers use during negotiation. With 0.3.0 the repository was renamed from `Rustdesk-4-JetsonNano` to `Rustdesk-4-Jetson`; old links redirect. The old 1.2.0 line is `0.1.x`, available from tags `v0.1.0`–`v0.1.2`; its package is in release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2).
+All platforms share the Nexus version starting at [`2.0.0`](VERSION). Use `2.0.1` for fixes, `2.1.0` for compatible features and `3.0.0` for breaking changes. Release tags follow the form `v2.0.0`. The Rust core retains the upstream version `1.5.5` for peer negotiation.
+
+Earlier releases keep their download links, including the Jetson `-jetson.` and `-nano.` series, [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2) and the four-part Windows and Android revisions.
 
 ## Star history
 

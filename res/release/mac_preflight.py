@@ -5,6 +5,7 @@ import plistlib
 import subprocess
 import sys
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from verify_preview import ROOT, require
 
@@ -93,15 +94,28 @@ def check_architectures(files, arch, lipo="/usr/bin/lipo"):
         require(required <= set(cpus), "A bundled binary lacks a requested architecture")
 
 
+def signed_entitlements(app):
+    # Monterey prints a human-readable [Dict] without --xml and the XML
+    # payload may include a trailing C string terminator.
+    data = subprocess.check_output(
+        ["/usr/bin/codesign", "--display", "--entitlements", "-", "--xml", app],
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        result = plistlib.loads(data.removesuffix(b"\0"))
+    except (plistlib.InvalidFileException, ExpatError) as err:
+        raise ValueError("Cannot read signed app entitlements") from err
+    require(isinstance(result, dict), "Expected a signed entitlement dictionary")
+    return result
+
+
 def mac_app(path, arch):
-    require(sys.platform == "darwin", "Built app checks require macOS with Xcode")
+    require(sys.platform == "darwin", "Built app checks require macOS developer tools")
     app = path.resolve(strict=True)
     info, files = bundle_files(app)
     # Only system tools run. Do not launch the candidate, sign it or submit anything.
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
-    data = subprocess.check_output(["/usr/bin/codesign", "--display", "--entitlements", "-", app],
-                                   stderr=subprocess.DEVNULL)
-    entitlements = plistlib.loads(data)
+    entitlements = signed_entitlements(app)
     check_architectures(files, arch)
     return info, entitlements
 

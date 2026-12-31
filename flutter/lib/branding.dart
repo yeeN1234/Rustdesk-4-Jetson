@@ -7,10 +7,12 @@ String productName(String identity) =>
 String communityNotice(String locale) {
   final language = locale.toLowerCase();
   if (!language.startsWith('zh')) {
-    return 'Unofficial community fork based on RustDesk.';
+    return 'Unofficial community fork based on RustDesk 1.5.5.';
   }
   final traditional = language.contains('tw') ||
       (!language.contains('hans') &&
           ['hk', 'mo', 'hant'].any(language.contains));
-  return traditional ? '基於 RustDesk 的非官方社群分支。' : '基于 RustDesk 的非官方社区分支。';
+  return traditional
+      ? '基於 RustDesk 1.5.5 的非官方社群分支。'
+      : '基于 RustDesk 1.5.5 的非官方社区分支。';
 }

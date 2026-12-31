@@ -13,7 +13,7 @@ import re
 import struct
 import subprocess
 import tarfile
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -25,6 +25,23 @@ def require(ok, message):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def android_arm64(apk, compiled_aot):
+    # Flutter looks up its Dart plugin registrant by URI. Changing even a
+    # same-length path in read-only data can break path_provider at startup.
+    # Use Gradle's final stripped output, never a file extracted from the APK.
+    name = "lib/arm64-v8a/libapp.so"
+    reference = compiled_aot.read_bytes()
+    require(reference[:6] == b"\x7fELF\x02\x01" and len(reference) >= 20
+            and struct.unpack_from("<HH", reference, 16) == (3, 183),
+            "Expected a compiled ARM64 Flutter library")
+    with ZipFile(apk) as archive:
+        names = archive.namelist()
+        require(names.count(name) == 1, "Expected one ARM64 Flutter library")
+        require(archive.getinfo(name).file_size == len(reference) and archive.read(name) == reference,
+                "Flutter AOT differs from Gradle output. Rebuild in a clean directory without editing libapp.so")
+    return dict(flutter_aot_sha256=sha(reference))
 
 
 def windows_updater(path, payload):
@@ -80,12 +97,15 @@ def jetson(path):
 
     require(field("Architecture") == "arm64" and field("Package") == "rustdesk", "Not RustDesk arm64")
     version = field("Version")
-    base = (ROOT / "VERSION").read_text().strip()
-    require(re.fullmatch(r"\d+\.\d+\.\d+-jetson\.\d+\.\d+\.\d+", base)
-            and re.fullmatch(re.escape(base) + r"(?:\.\d+)?", version),
-            "Version is not the current Jetson series")
-    require(path.name in {f"rustdesk-nexus-{version}-arm64.deb", f"rustdesk-{version}-arm64.deb"},
-            "Debian filename and version disagree")
+    nexus = (ROOT / "VERSION").read_text().strip()
+    if version == nexus and re.fullmatch(r"\d+\.\d+\.\d+", nexus):
+        names = {f"rustdesk-nexus-{version}-jetson-arm64.deb"}
+    else:
+        # Keep validating the original Jetson previews under their published names.
+        require(re.fullmatch(r"1\.5\.5-jetson\.0\.4\.1(?:\.\d+)?", version),
+                "Unexpected Nexus or legacy Jetson version")
+        names = {f"rustdesk-nexus-{version}-arm64.deb", f"rustdesk-{version}-arm64.deb"}
+    require(path.name in names, "Debian filename and version disagree")
     library = None
     # Stream just the library into memory. Do not extract files or invoke maintainer scripts.
     with subprocess.Popen(["dpkg-deb", "--fsys-tarfile", path], stdout=subprocess.PIPE) as proc:
@@ -106,6 +126,7 @@ def jetson(path):
 # Distribution names change independently from paths in existing bundles.
 UBUNTU_ROOT = "rustdesk-1.5.5-ubuntu-x64-preview.2"
 UBUNTU_ARCHIVE = UBUNTU_ROOT.replace("rustdesk-", "rustdesk-nexus-", 1) + ".tar.xz"
+UBUNTU_METADATA = "data/flutter_assets/version.json"
 UBUNTU_PLUGINS = {"desktop_drop", "desktop_multi_window", "file_selector_linux", "flutter_custom_cursor",
                   "screen_retriever", "texture_rgba_renderer", "url_launcher_linux", "window_manager", "window_size"}
 UBUNTU_ELF = {"rustdesk", "lib/librustdesk.so", "lib/libapp.so", "lib/libflutter_linux_gtk.so"}
@@ -122,22 +143,38 @@ def ubuntu_member(name):
             "Unexpected Ubuntu bundle member")
 
 
+def ubuntu_release():
+    version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+    require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Unexpected Nexus version")
+    return version, f"rustdesk-nexus-{version}-ubuntu-x64"
+
+
 def ubuntu(path):
-    require(path.name in {UBUNTU_ARCHIVE, UBUNTU_ROOT + ".tar.xz"}, "Unexpected Ubuntu archive name")
+    version, root = ubuntu_release()
+    legacy = path.name in {UBUNTU_ARCHIVE, UBUNTU_ROOT + ".tar.xz"}
+    if legacy:
+        root = UBUNTU_ROOT
+    require(path.name == root + ".tar.xz" or legacy, "Unexpected Ubuntu archive name")
     names = set()
     total = 0
     details = {}
     with tarfile.open(path, "r|xz") as stream:
         for item in stream:
-            require(item.isfile() and item.name.startswith(UBUNTU_ROOT + "/"),
+            require(item.isfile() and item.name.startswith(root + "/"),
                     "Expected only regular files under one Ubuntu root")
-            rel = item.name[len(UBUNTU_ROOT) + 1:]
+            rel = item.name[len(root) + 1:]
             ubuntu_member(rel)
             require(rel not in names and 0 < item.size < 128 * 1024 ** 2, "Duplicate or invalid file")
             names.add(rel)
             total += item.size
             require(total <= 192 * 1024 ** 2 and len(names) < 512, "Unexpected bundle size")
             require(item.mode == (0o755 if rel == "rustdesk" else 0o644), "Unexpected permissions")
+            if rel == UBUNTU_METADATA and not legacy:
+                require(item.size < 4096, "Unexpected Flutter metadata size")
+                manifest = json.loads(stream.extractfile(item).read())
+                require(isinstance(manifest, dict) and manifest.get("version") == version,
+                        "Flutter version does not match Nexus version")
+                details.update(version=version)
             if rel not in UBUNTU_ELF:
                 continue
             blob = stream.extractfile(item).read()
@@ -145,9 +182,10 @@ def ubuntu(path):
                     "Expected x64 Linux ELF binary")
             require(b"libvpx.so." not in blob, "Ubuntu 22.04 and 24.04 use incompatible dynamic libvpx")
             if rel == "lib/librustdesk.so":
-                version = core(blob, 62)
-                require(tuple(map(int, version.split("."))) <= (2, 35), "Core exceeds Jammy GLIBC")
-                details.update(max_glibc=version, core_sha256=sha(blob))
+                glibc = core(blob, 62)
+                require(tuple(map(int, glibc.split("."))) <= (2, 35), "Core exceeds Jammy GLIBC")
+                details.update(max_glibc=glibc, core_sha256=sha(blob))
+    require(legacy or UBUNTU_METADATA in names, "Missing Flutter version metadata")
     require(UBUNTU_ELF | UBUNTU_EXTRA | {"data/icudtl.dat", "data/flutter_assets/NOTICES.Z"} <= names,
             "Incomplete Ubuntu application")
     return dict(files=len(names), **details)
@@ -173,6 +211,10 @@ def inspect(args):
         append("offline-updater", "windows-x64", args.windows, **windows_updater(args.windows, args.payload))
     if args.jetson:
         append("deb", "jetson-arm64", args.jetson, **jetson(args.jetson))
+    if args.android_arm64 or args.android_aot:
+        require(args.android_arm64 and args.android_aot, "Pass both Android APK and original Gradle libapp.so")
+        append("apk", "android-arm64", args.android_arm64,
+               **android_arm64(args.android_arm64, args.android_aot))
     if args.ubuntu_x64:
         append("desktop-preview", "ubuntu-x64", args.ubuntu_x64, **ubuntu(args.ubuntu_x64))
     for name, arch in (("x64", 62), ("arm64", 183)):
@@ -253,7 +295,8 @@ RustDesk Nexus 是基於 RustDesk 1.5.5 的非官方社群分支。這份本機�
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("windows", "payload", "jetson", "ubuntu-x64", "linux-x64", "linux-arm64", "mac-x64", "mac-arm64"):
+    for flag in ("windows", "payload", "jetson", "android-arm64", "android-aot",
+                 "ubuntu-x64", "linux-x64", "linux-arm64", "mac-x64", "mac-arm64"):
         parser.add_argument("--" + flag, type=Path)
     parser.add_argument("--notes", type=Path, help="Also write the reviewed local preview Markdown to a new file")
     args = parser.parse_args()
@@ -264,7 +307,7 @@ def main():
             notes = preview_notes(result)
             with args.notes.open("x", encoding="utf-8", newline="\n") as output:
                 output.write(notes)
-    except (ValueError, OSError, struct.error, tarfile.TarError, subprocess.CalledProcessError) as err:
+    except (ValueError, OSError, struct.error, tarfile.TarError, BadZipFile, subprocess.CalledProcessError) as err:
         parser.error(str(err))
     print(json.dumps(result, indent=2))
 

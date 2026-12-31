@@ -1,6 +1,6 @@
 # RustDesk Nexus 跨平台發行與驗證
 
-RustDesk Nexus 是基於 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/1.5.5) 的非官方社群分支。專案由社群獨立維護，從 Jetson 硬體編碼延伸至桌面互連與音訊直通。以下測試紀錄截至 2026 年 12 月 30 日。
+RustDesk Nexus 是基於 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/1.5.5) 的非官方社群分支。專案由社群獨立維護，從 Jetson 硬體編碼延伸至桌面互連與音訊直通。[2.0.0 各平台下載與驗證結果](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v2.0.0)依版本列出安裝及測試範圍。下方的歷史測試紀錄截至 2026 年 12 月 30 日。
 
 [音訊測試](audio-transport.zh-TW.md) · [Windows 更新與回復](../res/windows-mic-update/README.zh-TW.md) · [Ubuntu 使用說明](../res/release/UBUNTU.zh-TW.md) · [重跑驗收](../res/release/README.md)
 
@@ -9,17 +9,17 @@ RustDesk Nexus 是基於 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/t
 | 項目 | 規則 |
 |---|---|
 | 專案與程式顯示名稱 | **RustDesk Nexus**，註明「基於 RustDesk 的非官方社群分支」。英文用 “RustDesk Nexus is an unofficial community fork based on RustDesk.” |
-| Release | 標題為 `RustDesk Nexus <既有標籤>`，例如 `RustDesk Nexus nightly`。首段說明本分支與上游的關係，再列出支援平台、安裝方式、校驗值和已知限制。 |
+| Release | 本版標籤為 `v2.0.0`，標題為 `RustDesk Nexus 2.0.0`。每日版維持 `RustDesk Nexus nightly`。首段說明本分支與上游的關係，再列出支援平台、安裝方式、校驗值和已知限制。 |
 | 下載檔 | 新的公開安裝檔使用 `rustdesk-nexus-` 加版本、平台或架構與副檔名。保留內部建置名稱、固定中繼資料檔名、已發布檔案和歷史連結。 |
 | 維護位置 | [本分支 Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 沿用原倉庫網址。舊版 RustDesk for Jetson 仍可由原連結取得。 |
 
 **既有使用者原機升級**　保留內部 `RustDesk` 和 `rustdesk` 識別，包含服務、程式路徑、帳號設定目錄、Debian 套件名、行動平台與 macOS 識別，以及 `rustdesk://` 連結。直接升級可沿用原有 ID 與設定。全新裝置各自建立 ID。不要把其他電腦的設定或憑證打進安裝包。發行前要驗證升級與回復，包含 ID、伺服器、設定及原有裝置選擇。
 
-**現有預覽**　Jetson 沿用上游 Flutter 介面。Windows R12 更新器與 Ubuntu preview.2 的封裝名稱已更新，內含先前驗證的程式。這些版本的視窗可能仍顯示 RustDesk。新編譯的客戶端和已驗證的舊程式要分開標示。
+**歷史預覽**　Jetson 沿用上游 Flutter 介面。Windows R12 更新器與 Ubuntu preview.2 的封裝名稱已更新，內含先前驗證的程式。這些版本的視窗可能仍顯示 RustDesk。新編譯的客戶端和已驗證的舊程式要分開標示。
 
 **音訊裝置**　保留 VB-CABLE 及現有測試驅動的端點名稱。更動既有端點會影響會議軟體記住的裝置，另行驗證後再決定。
 
-## 發行前先看這張表
+## 2.0.0 以前的測試紀錄
 
 「可試用」表示已有本機檔案且通過所列測試。測過某個方向，只能支持該方向的結論。表格各列可能使用相同測試，數字不相加。
 
@@ -102,7 +102,7 @@ X11 操控端在 1366 × 768 的原始畫面上以 1 比 1 顯示。視窗 1435 
 
 ### Jetson 的歷史實機成績
 
-以下來自先前的實機測試，用來為下一版建立比較基準。本輪新編譯的 ARM64 測試包沒有重新部署。不可把舊版結果當成新包成績，Windows R12 的版號也與 Jetson 的版號分開。
+以下來自先前的實機測試，用來為下一版建立比較基準。當時編譯的 ARM64 測試包沒有重新部署。不可把舊版結果當成新包成績，Windows R12 的版號也與 Jetson 的版號分開。
 
 | 舊版實機測項 | 前測 | 0.4.1.5 後測 |
 |---|---:|---:|
@@ -151,20 +151,23 @@ Mac 的框架主檔可能與框架同名而沒有 `.dylib` 副檔名，光看主
 
 | 使用者要做的事 | 檔案／顯示方式 | 規則 |
 |---|---|---|
-| 更新既有 Windows x64 | `rustdesk-nexus-1.5.5-r12-windows-x64-audio-update.exe` | 本機預覽。需有原版服務，會備份與重啟服務。兩端用同一包。[校驗與回復](../res/windows-mic-update/README.zh-TW.md) |
+| 更新既有 Windows x64 | `rustdesk-nexus-2.0.0-windows-x64-update.exe` | 需已有 x64 Flutter 安裝與服務。會備份並重啟服務。[校驗與回復](../res/windows-mic-update/README.zh-TW.md) |
 | Windows 第一次安裝 | 獨立的完整安裝程式 | 尚未提供。更新程式不取代首次安裝。 |
-| 試用 Ubuntu x64 | `rustdesk-nexus-1.5.5-ubuntu-x64-preview.2.tar.xz` | 可攜式目錄。標示測過的 Ubuntu 版本、顯示系統、靜止黑畫面與指標偏移。 |
-| Jetson Nano／Orin NX | `rustdesk-nexus-<版本>-arm64.deb` | 保持目前版本規則。預覽包要過板端檢查，不能以一般 ARM64 代用。 |
+| Android 操控端 | `rustdesk-nexus-2.0.0-android-arm64.apk` | ARM64 側載預覽版，開發簽章。詳見 [Android 測試紀錄](android-microphone.zh-TW.md)。 |
+| 試用 Ubuntu x64 | `rustdesk-nexus-2.0.0-ubuntu-x64.tar.xz` | 可攜式目錄。標示測過的 Ubuntu 版本、顯示系統、靜止黑畫面與指標偏移。 |
+| Jetson Nano／Orin NX | `rustdesk-nexus-2.0.0-jetson-arm64.deb` | 2.0.0 起在檔名標明 Jetson。預覽包要過板端檢查，不能以一般 ARM64 代用。 |
 | macOS、一般 ARM64、虛擬驅動 | 只列進度和已知限制 | 通過各自的發行條件再提供下載。 |
 
-用 [發行檢查工具](../res/release/README.md) 的 `--notes` 參數可以在本機產生繁體中文版的 Release 草稿。它只會列出本輪通過檔案核對的兩項下載。更新版本時先審查新的檔名、途徑、校驗值和已知限制，再更新草稿。
+用 [發行檢查工具](../res/release/README.md) 的 `--notes` 參數可以在本機產生繁體中文版的 Release 草稿。歷史草稿只涵蓋部分套件。更新版本時先審查新的檔名、途徑、校驗值和已知限制，再更新草稿。
 
 ### 版本與發行線
 
-發行標題顯示專案名，標籤維持現有格式。上游基底為 RustDesk 1.5.5，Jetson 另保留 `1.5.5-jetson.0.4.1` 系列。改名不升版，也不會建立新標籤。
+各平台共用根目錄 [VERSION](../VERSION) 的三段式版本，從 2.0.0 起算。修正問題升至 2.0.1，新增相容功能升至 2.1.0，不相容變更升至 3.0.0。Windows .82、Android .81 與 Jetson 0.4.1 系列保留原標籤、檔名及校驗值。
+
+Flutter 的 `pubspec.yaml` 同步設定產品版本，`+` 後的數字是建置序號，與產品版本分開。ARM64 分架構 APK 需可從原版號 2081 升級。Windows 更新器的檔案版本採四欄 `2.0.0.0`，對外顯示 `2.0.0`。Rust 核心的 `Cargo.toml` 版本保留 1.5.5，供上游相容性與連線協商使用。
 
 - [Flutter 標籤工作流](../.github/workflows/flutter-tag.yml) 維持原本的觸發條件。[發布步驟](../.github/actions/nexus-release/action.yml) 只調整對外名稱與說明。上游更新中繼資料的來源限制照舊。
-- [Jetson 打包腳本](../jetson/scripts/build-deb.sh) 有指定的版本格式、架構與 GLIBC 上限。本輪測試版次為 `1.5.5-jetson.0.4.1.6`，沒有更動 [VERSION](../VERSION)。
-- **本輪不宜公開上架**　已檢查 Windows 更新程式本體、內部 91 個檔案和 Ubuntu 92 個檔案。Windows 的 `app.so`、`flutter_gpu_texture_renderer_plugin.dll` 及 `librustdesk.dll` 有專案來源目錄，另兩個外掛帶有其他 Windows 建置環境的使用者路徑。Ubuntu 本輪未命中相同檢查。發行前使用乾淨的通用建置位置，逐項處理 Rust、Flutter 及原生外掛的路徑，重建後再測。已測的 R12 及其校驗值維持原樣。[重跑掃描與連結器測試](../res/release/README.md)
+- [Jetson 打包腳本](../jetson/scripts/build-deb.sh) 會分別核對 Nexus 版本及 RustDesk 上游底包版本。歷史測試版次為 `1.5.5-jetson.0.4.1.6`。
+- **歷史 R12 原始套件的限制**　已檢查 Windows 更新程式本體、內部 91 個檔案和 Ubuntu 92 個檔案。Windows 的 `app.so`、`flutter_gpu_texture_renderer_plugin.dll` 及 `librustdesk.dll` 有專案來源目錄，另兩個外掛帶有其他 Windows 建置環境的使用者路徑。Ubuntu 本輪未命中相同檢查。發行前使用乾淨的通用建置位置，逐項處理 Rust、Flutter 及原生外掛的路徑，重建後再測。已測的 R12 及其校驗值維持原樣。[重跑掃描與連結器測試](../res/release/README.md)
 - 公開發行前固定原始碼提交、子模組版本、工具鏈、依賴清單和對應原始碼，核對授權與第三方聲明。每個檔案保留獨立 SHA-256 及簽署資訊。雜湊可確認檔案相同，不能替代發行者身分驗證。
-- 現在相同的 1.5.5 顯示版本可以包含不同實驗內容。成為公開候選版前，檔名和 About 都應有可區分的建置識別，避免重用舊版連結、破壞回復或覆寫已發布檔案。
+- 歷史版本中，相同的 1.5.5 顯示版本可以包含不同實驗內容。成為公開候選版前，檔名和 About 都應有可區分的建置識別，避免重用舊版連結、破壞回復或覆寫已發布檔案。

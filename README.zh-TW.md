@@ -18,14 +18,17 @@
 
 ## 版本與下載
 
+**[RustDesk Nexus 2.0.0 下載與驗證表](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v2.0.0)** · 上游基底為 RustDesk 1.5.5。下載前請先確認平台、架構及實測範圍。[舊版下載](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v1.5.5-nexus.80) 保留 Windows .82 與 Android .81。
+
 本專案原名 RustDesk for Jetson，由社群獨立維護。請從[本分支的 Releases](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 取得已發行版本。GitHub 倉庫網址沿用原名。上游 RustDesk 團隊不負責發布或支援本分支。
 
 | 平台 | 目前狀態 | 說明 |
 |---|---|---|
 | Jetson Nano、Orin NX | 已發行 ARM64 `.deb` | [安裝](#安裝) · [Tegra 編碼與實測](#實測結果) |
-| Windows x64 | 本機開發預覽 | [指定麥克風與混音](docs/windows-microphone-redirection.zh-TW.md) · [音訊量測](docs/audio-transport.zh-TW.md) · [既有安裝更新與回復](res/windows-mic-update/README.zh-TW.md) |
+| Windows x64 | 既有安裝更新預覽 | [指定麥克風與混音](docs/windows-microphone-redirection.zh-TW.md) · [音訊量測](docs/audio-transport.zh-TW.md) · [既有安裝更新與回復](res/windows-mic-update/README.zh-TW.md) |
+| Android ARM64 | 操控端預覽 | [ID 連線與麥克風直通](docs/android-microphone.zh-TW.md) |
 | Ubuntu x64 | 可攜版預覽 | [22.04、24.04 測試範圍與限制](res/release/UBUNTU.zh-TW.md) |
-| macOS | 準備驗證 | [跨平台驗證與發行計畫](docs/cross-platform-release.zh-TW.md) |
+| macOS | 已測上游版，暫無 Nexus 安裝檔 | [Intel Mac mini 對照紀錄](docs/mac-mini-intel.zh-TW.md) |
 
 **改名與升級**　新 Release 標題以 `RustDesk Nexus` 開頭，安裝檔使用 `rustdesk-nexus-` 前綴。舊版下載連結和檔名保留。服務、執行檔與設定路徑沿用 RustDesk，讓既有安裝繼續讀取原本的 ID 與設定。請勿為改名清除設定或先移除舊版。[發行與相容性說明](docs/cross-platform-release.zh-TW.md)
 
@@ -78,11 +81,11 @@
 
 ## 安裝
 
-新建置使用 `rustdesk-nexus-<版本>-arm64.deb`。請依 [Release](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases) 上的實際檔名與 SHA256SUMS 核對。下例使用改名前已發行的 0.4.1，當時的檔名是 `rustdesk-<版本>-arm64.deb`，0.2.15 以前為 `rustdesk-<版本>-jetson-arm64.deb`。
+從 [2.0.0 發行頁](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v2.0.0) 下載 Jetson 專用 DEB 與 SHA256SUMS，放在同一個目錄。以下指令會先核對校驗值，再安裝。
 
 ```bash
-sha256sum rustdesk-1.5.5-jetson.0.4.1-arm64.deb    # 與 Release 附的 SHA256SUMS 比對（可略過）
-sudo apt install ./rustdesk-1.5.5-jetson.0.4.1-arm64.deb
+grep '  rustdesk-nexus-2\.0\.0-jetson-arm64\.deb$' SHA256SUMS | sha256sum -c - &&
+  sudo apt install ./rustdesk-nexus-2.0.0-jetson-arm64.deb
 systemctl is-active rustdesk                        # 顯示 active 即安裝成功
 ```
 
@@ -263,7 +266,9 @@ sudo jetson/scripts/install-cjk-font.sh ~/rustdesk-cjk-font
 
 ## 版本號
 
-`官方版本-jetson.自己的版本`，例如 `1.5.5-jetson.0.4.1`（0.2.15 以前是 `-nano.`，例如 `1.5.3-nano.0.2.15`）：前段跟著官方 RustDesk，後段是本專案的「大版本.新功能.修正」，換官方基底時不歸零。程式內建的版本號維持官方的版本（1.5.5，連線協商用）。0.3.0 起 repo 由 `Rustdesk-4-JetsonNano` 改名為 `Rustdesk-4-Jetson`，舊網址會自動轉過去。舊版 1.2.0 線為 `0.1.x`，可從 tag `v0.1.0`～`v0.1.2` 取得，安裝包在 Release [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2)。
+各平台從 [`2.0.0`](VERSION) 起共用 Nexus 版本號。修正問題時用 `2.0.1`，新增相容功能時用 `2.1.0`，有不相容變更時才升為 `3.0.0`。正式標籤採用 `v2.0.0` 格式。Rust 核心保留上游版本 `1.5.5` 供連線協商。
+
+歷史版本沿用原下載連結，包括 Jetson 的 `-jetson.` 和 `-nano.` 系列、早期的 [`v0.1.2`](https://github.com/yeeN1234/Rustdesk-4-Jetson/releases/tag/v0.1.2) 及 Windows、Android 的四段式編號。
 
 ## 星星數變化
 

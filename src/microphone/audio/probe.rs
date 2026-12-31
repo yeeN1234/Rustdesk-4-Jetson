@@ -192,6 +192,7 @@ fn baseline(device: Device) -> ResultType<Playback> {
     stream.play()?;
     Ok(Playback {
         _stream: AudioStream::Shared { _stream: stream },
+        cable_stop: None,
         receiver,
         failed,
         _com: com,
@@ -514,6 +515,7 @@ fn trial(
             matches!(mode, Mode::Fast),
             matches!(mode, Mode::Mixed),
             false,
+            None,
         )?
         .context("Virtual cable in use")?,
     };

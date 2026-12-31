@@ -11,6 +11,25 @@ from unittest.mock import patch
 import mac_preflight
 
 
+class SignedEntitlements(unittest.TestCase):
+    def test_monterey_xml_terminator_and_plain_xml(self):
+        expected = {"com.apple.security.device.audio-input": True}
+        for suffix in (b"", b"\0"):
+            with self.subTest(suffix=suffix), patch.object(
+                subprocess, "check_output", return_value=plistlib.dumps(expected) + suffix
+            ) as command:
+                self.assertEqual(mac_preflight.signed_entitlements("Test.app"), expected)
+                self.assertIn("--xml", command.call_args.args[0])
+
+    def test_unreadable_or_wrong_type_still_blocks(self):
+        for payload in (b"[Dict]", plistlib.dumps({}) + b"junk", plistlib.dumps([])):
+            with self.subTest(payload=payload), patch.object(
+                subprocess, "check_output", return_value=payload
+            ):
+                with self.assertRaises(ValueError):
+                    mac_preflight.signed_entitlements("Test.app")
+
+
 class BundleLayout(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

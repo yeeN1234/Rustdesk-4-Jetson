@@ -11,10 +11,10 @@ void main() {
 
   test('identify the upstream and unofficial status', () {
     expect(communityNotice('en'),
-        contains('Unofficial community fork based on RustDesk'));
-    expect(communityNotice('zh_TW'), contains('基於 RustDesk 的非官方社群分支'));
+        contains('Unofficial community fork based on RustDesk 1.5.5'));
+    expect(communityNotice('zh_TW'), contains('基於 RustDesk 1.5.5 的非官方社群分支'));
     expect(communityNotice('zh-Hant'), communityNotice('zh_TW'));
-    expect(communityNotice('zh_CN'), contains('基于 RustDesk 的非官方社区分支'));
+    expect(communityNotice('zh_CN'), contains('基于 RustDesk 1.5.5 的非官方社区分支'));
     expect(nexusProjectUrl, 'https://github.com/yeeN1234/Rustdesk-4-Jetson');
   });
 }

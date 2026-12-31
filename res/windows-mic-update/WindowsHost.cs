@@ -100,7 +100,7 @@ namespace RdUpdate {
             CheckWriters(Directory.GetAccessControl(Root));
             var version = FileVersionInfo.GetVersionInfo(exe);
             Engine.Require(new Version(version.FileMajorPart,version.FileMinorPart,version.FileBuildPart,
-                version.FilePrivatePart) <= new Version(Build.Version), "目前程式比這版新，未執行降版。");
+                version.FilePrivatePart) <= new Version(Build.DesktopVersion), "目前程式比這版新，未執行降版。");
             using (var reader = new BinaryReader(File.OpenRead(exe))) {
                 reader.BaseStream.Position = 0x3c;
                 reader.BaseStream.Position = reader.ReadInt32();

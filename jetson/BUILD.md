@@ -83,10 +83,10 @@ ln -sf cc tools/aarch64-linux-gnu-gcc && ln -sf cc tools/aarch64-linux-gnu-g++
 ## 打包 .deb
 
 ```bash
-bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so 1.5.5-jetson.0.4.1 out/
+bash jetson/scripts/build-deb.sh rustdesk-1.5.5-aarch64.deb target/release/liblibrustdesk.so "$(tr -d '\r\n' < VERSION)" out/
 ```
 
-此命令會產生 `out/rustdesk-nexus-1.5.5-jetson.0.4.1-arm64.deb`。既有 Release 的舊檔名維持原樣。新包的桌面選單與套件說明標示 RustDesk Nexus，沿用的官方 Flutter 介面仍可能顯示 RustDesk。套件識別 `rustdesk`、`rustdesk.service`、啟動命令及設定路徑不變，可沿用原本的 ID 與設定。
+當 [VERSION](../VERSION) 為 `2.0.0` 時，會產生 `out/rustdesk-nexus-2.0.0-jetson-arm64.deb`。既有 Release 的舊檔名維持原樣。新包的桌面選單與套件說明標示 RustDesk Nexus，沿用的官方 Flutter 介面仍可能顯示 RustDesk 1.5.5。套件識別 `rustdesk`、`rustdesk.service`、啟動命令及設定路徑不變，可沿用原本的 ID 與設定。
 
 使用相同上游版本的官方 arm64 底包。[打包腳本](scripts/build-deb.sh) 會保留 Flutter 介面，換入新函式庫，並排除 Ubuntu 18.04 無法載入的 DRM 元件。
 檔案複製貼上需要 `fuse3` 或 `fuse` 提供的 `fusermount`，缺少時仍可安裝。

@@ -17,6 +17,15 @@ VERSION = '1.5.5.75'
 PACKAGE = WORK / 'flutter-work' / (PREFIX[:-1] + '.zip')
 HASH = '3d4519de369930399e95bafcc77dc8e0023abdd5ab291d0f7d410f3ec7e53f75'
 PRODUCT = 'rustdesk-nexus-1.5.5-r12-windows-x64-audio-update.exe'
+LEGACY_MOBILE = ('1.5.5.80', '1.5.5.82')
+
+
+def nexus_version():
+    version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
+    if (not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', version)
+            or any(int(part) > 65534 for part in version.split('.'))):
+        raise ValueError('Expected a three-part Nexus version suitable for a Windows assembly')
+    return version
 
 
 def check_payload(package=PACKAGE, digest=HASH):
@@ -64,22 +73,32 @@ def build(*, package=PACKAGE, digest=HASH, version=VERSION, product_name=PRODUCT
     gen = checks / 'Build.cs'
     manifest = HERE / 'updater.manifest'
     pins = ''
+    file_version = desktop_version = version
     if mobile:
-        if not p04 or version != '1.5.5.80':
-            raise ValueError('Mobile updates require the P0.4 baseline and the reviewed 1.5.5.80 release')
+        if not p04 or (version not in LEGACY_MOBILE and version != nexus_version()):
+            raise ValueError('Mobile updates require the P0.4 baseline and a known release version')
         with ZipFile(package) as zip_file:
+            if version not in LEGACY_MOBILE:
+                import pefile
+                file_version = version + '.0'
+                # A Nexus update can still carry an upstream 1.x desktop launcher.
+                with pefile.PE(data=zip_file.read(PREFIX + 'rustdesk.exe')) as exe:
+                    info = exe.VS_FIXEDFILEINFO[0]
+                    desktop_version = '.'.join(str(n) for pair in (info.FileVersionMS, info.FileVersionLS)
+                                               for n in (pair >> 16, pair & 0xffff))
             for field, filename in [('Core', 'librustdesk.dll'), ('Desktop', 'rustdesk.exe')]:
                 pin = hashlib.sha256(zip_file.read(PREFIX + filename)).hexdigest().upper()
                 pins += f'        public const string {field}Hash = "{pin}";\n'
         metadata = manifest.read_text(encoding='utf-8').replace(
-            'version="1.5.5.75"', f'version="{version}"', 1).replace(
+            'version="1.5.5.75"', f'version="{file_version}"', 1).replace(
             'RustDesk.Microphone.Updater', 'RustDesk.Nexus.Mobile.Updater', 1)
         manifest = checks / 'mobile.manifest'
         manifest.write_text(metadata, encoding='utf-8')
     gen.write_text(f'''namespace RdUpdate {{
     static class Build {{
         public const string Date = "{date}", Sha256 = "{digest.upper()}",
-            Prefix = "{PREFIX}", Version = "{version}";
+            Prefix = "{PREFIX}", Version = "{file_version}",
+            DisplayVersion = "{version}", DesktopVersion = "{desktop_version}";
         public const int Count = {count};
 {pins}    }}
 }}
@@ -95,6 +114,8 @@ def build(*, package=PACKAGE, digest=HASH, version=VERSION, product_name=PRODUCT
     sources = [str(gen), str(HERE/'Engine.cs'), str(HERE/'WindowsHost.cs')]
     if mobile:
         base.append('/define:MOBILE')
+        if version not in LEGACY_MOBILE:
+            base.append('/define:NEXUS')
         sources.append(str(HERE / 'MobileMigration.cs'))
     test_sources = [str(HERE / 'Tests.cs')]
     if mobile:

@@ -11,11 +11,21 @@ lib=$2
 version=$3
 out=${4:-.}
 
-if [[ ! $version =~ ^[0-9]+(\.[0-9]+){2}-jetson\.[0-9]+(\.[0-9]+){2,3}$ ]]; then
-    echo "版本格式應為 <官方版本>-jetson.<大>.<中>.<小>[.<測試版次>]" >&2
+if [[ $version =~ ^[0-9]+(\.[0-9]+){2}-jetson\.[0-9]+(\.[0-9]+){2,3}$ ]]; then
+    upstream=${version%%-jetson.*}
+    filename=rustdesk-nexus-$version-arm64.deb
+elif [[ $version =~ ^[0-9]+(\.[0-9]+){2}$ ]]; then
+    repo=$(cd "$(dirname "$0")/../.." && pwd)
+    if [[ $version != "$(tr -d '\r' < "$repo/VERSION")" ]]; then
+        echo "Nexus 版本須與專案的 VERSION 一致" >&2
+        exit 2
+    fi
+    upstream=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' "$repo/Cargo.toml")
+    filename=rustdesk-nexus-$version-jetson-arm64.deb
+else
+    echo "請使用 Nexus 的三段版本號或舊版 <官方版本>-jetson.<大>.<中>.<小>[.<測試版次>]" >&2
     exit 2
 fi
-upstream=${version%%-jetson.*}
 
 if [[ $(dpkg-deb -f "$official" Package) != rustdesk || $(dpkg-deb -f "$official" Architecture) != arm64 ]]; then
     echo "需要官方 RustDesk arm64 安裝包" >&2
@@ -163,7 +173,7 @@ chmod 0644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"
 chmod 0755 "$root/DEBIAN"/preinst "$root/DEBIAN"/postinst "$root/DEBIAN"/prerm "$root/DEBIAN"/postrm
 
 mkdir -p "$out"
-deb=$out/rustdesk-nexus-$version-arm64.deb
+deb=$out/$filename
 dpkg-deb --root-owner-group -Zxz --build "$root" "$deb" >/dev/null
 dpkg-deb -I "$deb" | sed -n '/Package:/,$p'
 sha256sum "$deb"

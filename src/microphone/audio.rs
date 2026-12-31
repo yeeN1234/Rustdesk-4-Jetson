@@ -18,11 +18,12 @@ use magnum_opus::{packet, Channels::Mono, Decoder};
 use magnum_opus::{Application::LowDelay, Encoder};
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, TrySendError},
-        Arc,
+        Arc, Weak,
     },
     thread,
+    time::{Duration, Instant},
 };
 use windows::Win32::{
     Devices::FunctionDiscovery::{PKEY_DeviceInterface_FriendlyName, PKEY_Device_FriendlyName},
@@ -831,7 +832,33 @@ pub(super) struct Playback {
     _stream: AudioStream,
     receiver: Receiver,
     failed: Arc<AtomicBool>,
+    cable_stop: Option<Arc<CableStop>>,
     _com: Com,
+}
+
+// VB-CABLE can replay fragments of the last submitted PCM seconds after
+// Stop, even with IAudioClient::Reset. Overwrite the tail with silence on
+// the *same* stream. The hardware microphone is never held open here.
+struct CableStop {
+    live: Weak<()>,
+    stopping: AtomicBool,
+    silent_frames: AtomicUsize,
+    target: usize,
+}
+
+impl CableStop {
+    fn new(live: Weak<()>, rate: u32) -> Self {
+        Self {
+            live,
+            stopping: AtomicBool::new(false),
+            silent_frames: AtomicUsize::new(0),
+            target: rate as usize / 5, // 200 ms at either supported sample rate
+        }
+    }
+
+    fn muted(&self) -> bool {
+        self.stopping.load(Ordering::Acquire) || self.live.strong_count() == 0
+    }
 }
 
 impl Playback {
@@ -845,6 +872,24 @@ impl Playback {
         self.receiver
             .receive(&packet.opus, packet.sequence, packet.at)
     }
+
+    pub(super) fn finish(&self) {
+        let Some(stop) = &self.cable_stop else { return };
+        stop.stopping.store(true, Ordering::Release);
+        if self.receiver.block.is_none() {
+            return;
+        }
+        // Count rendered frames, not just wall time. Wait for the next callback
+        // so the final silent buffer has been handed back to the audio engine.
+        // Never wait indefinitely on an unplugged or stalled endpoint.
+        let deadline = Instant::now() + Duration::from_millis(350);
+        while stop.silent_frames.load(Ordering::Acquire) <= stop.target
+            && !self.failed()
+            && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 
 struct Output {
@@ -855,6 +900,7 @@ struct Output {
     len: usize,
     count: usize,
     last: u64,
+    cable_stop: Option<Arc<CableStop>>,
 }
 
 impl Output {
@@ -867,6 +913,7 @@ impl Output {
             len: 0,
             count,
             last: 0,
+            cable_stop: None,
         }
     }
 
@@ -899,6 +946,13 @@ impl Output {
 
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, dst: &mut [T], channels: usize) {
         let total = dst.len() / channels;
+        if let Some(stop) = &self.cable_stop {
+            if stop.muted() {
+                dst.fill(T::from_sample_(0.));
+                stop.silent_frames.fetch_add(total, Ordering::Release);
+                return;
+            }
+        }
         for (i, frame) in dst.chunks_exact_mut(channels).enumerate() {
             if self.index == self.len {
                 self.advance(total - i);
@@ -906,17 +960,20 @@ impl Output {
             frame.fill(T::from_sample_(self.current[self.index].clamp(-1., 1.)));
             self.index += 1;
         }
+        // CLOSE or revocation can overlap a callback already filling a buffer.
+        if self.cable_stop.as_ref().is_some_and(|stop| stop.muted()) {
+            dst.fill(T::from_sample_(0.));
+        }
     }
 }
 
 fn output<T: SizedSample + FromSample<f32>>(
     device: &Device,
     cfg: &StreamConfig,
-    ready: Arc<ArrayQueue<Frame>>,
+    mut player: Output,
     failed: Arc<AtomicBool>,
 ) -> ResultType<AudioStream> {
     let channels = cfg.channels as usize;
-    let mut player = Output::new(ready, cfg.sample_rate.0 as usize / 100);
     let stream = device.build_output_stream(
         cfg,
         move |dst: &mut [T], _| player.fill(dst, channels),
@@ -932,15 +989,18 @@ fn open_output(
     device: Device,
     fast_id: Option<String>,
     short: bool,
+    cable_owner: Option<Weak<()>>,
 ) -> ResultType<Playback> {
     let format = device.default_output_config()?;
     let cfg = config(&format)?;
     let mut receiver = Receiver::new(cfg.sample_rate.0)?;
+    let cable_stop = cable_owner.map(|live| Arc::new(CableStop::new(live, cfg.sample_rate.0)));
     let failed = Arc::new(AtomicBool::new(false));
     if let Some(id) = fast_id.filter(|_| cfg.sample_rate.0 == HZ) {
         let count = if short { FAST } else { SAMPLES };
         let queue = Arc::new(ArrayQueue::new(6 * SAMPLES / count));
         let mut player = Output::new(queue.clone(), count);
+        player.cable_stop = cable_stop.clone();
         if let Ok(worker) = wasapi::Worker::start(
             wasapi::Source::Render(id),
             failed.clone(),
@@ -950,20 +1010,24 @@ fn open_output(
             receiver.ready = queue;
             return Ok(Playback {
                 _stream: AudioStream::Native { _worker: worker },
+                cable_stop,
                 receiver,
                 failed,
                 _com: com,
             });
         }
     }
+    let mut player = Output::new(receiver.ready.clone(), cfg.sample_rate.0 as usize / 100);
+    player.cable_stop = cable_stop.clone();
     let stream = match format.sample_format() {
-        SampleFormat::F32 => output::<f32>(&device, &cfg, receiver.ready.clone(), failed.clone())?,
-        SampleFormat::I16 => output::<i16>(&device, &cfg, receiver.ready.clone(), failed.clone())?,
-        SampleFormat::I32 => output::<i32>(&device, &cfg, receiver.ready.clone(), failed.clone())?,
+        SampleFormat::F32 => output::<f32>(&device, &cfg, player, failed.clone())?,
+        SampleFormat::I16 => output::<i16>(&device, &cfg, player, failed.clone())?,
+        SampleFormat::I32 => output::<i32>(&device, &cfg, player, failed.clone())?,
         _ => bail!("Unsupported virtual cable format"),
     };
     Ok(Playback {
         _stream: stream,
+        cable_stop,
         receiver,
         failed,
         _com: com,
@@ -999,13 +1063,22 @@ fn adapter_in_use(en: &IMMDeviceEnumerator, flow: EDataFlow, adapter: &str) -> R
 }
 
 // None means the virtual cable is already in use, even outside this process.
-pub(super) fn playback_for(short: bool, mixed: bool) -> ResultType<Option<Playback>> {
+pub(super) fn playback_for(
+    short: bool,
+    mixed: bool,
+    owner: Weak<()>,
+) -> ResultType<Option<Playback>> {
     let native =
         hbb_common::config::Config::get_option(base::config::keys::OPTION_NATIVE_MICROPHONE) == "Y";
-    playback(short, mixed, native)
+    playback(short, mixed, native, Some(owner))
 }
 
-fn playback(short: bool, mixed: bool, native: bool) -> ResultType<Option<Playback>> {
+fn playback(
+    short: bool,
+    mixed: bool,
+    native: bool,
+    owner: Option<Weak<()>>,
+) -> ResultType<Option<Playback>> {
     let com = Com::init()?;
     let en = enumerator()?;
     // No fallback to a different or default endpoint when the selected
@@ -1045,6 +1118,7 @@ fn playback(short: bool, mixed: bool, native: bool) -> ResultType<Option<Playbac
             None
         },
         short,
+        if native { None } else { owner },
     )
     .map(Some)
 }
@@ -1072,11 +1146,14 @@ fn test_cable(mut send: impl FnMut(super::Action, Vec<u8>) -> ResultType<()>) ->
     ensure!(!cable_in_use(&en, eAll)?, "Test device busy");
     let (tx, rx) = mpsc::sync_channel(160);
     let failed = Arc::new(AtomicBool::new(false));
+    let dropped = failed.clone();
     let stream = input::<f32>(
         &input_device,
         &cfg,
         move |frame| {
-            let _ = tx.try_send(frame.pcm);
+            if tx.try_send(frame.pcm).is_err() {
+                dropped.store(true, Ordering::Relaxed);
+            }
         },
         failed.clone(),
     )?;
@@ -1095,13 +1172,25 @@ fn test_cable(mut send: impl FnMut(super::Action, Vec<u8>) -> ResultType<()>) ->
                 .saturating_duration_since(Instant::now()),
         );
     }
-    thread::sleep(Duration::from_millis(70));
+    // Stop during an active tone. Letting the queue run dry first can hide
+    // the stale samples that sometimes return seconds after CLOSE.
     send(Action::CLOSE, vec![])?;
     thread::sleep(Duration::from_millis(300));
-    ensure!(!failed.load(Ordering::Relaxed), "Test stream failed");
-    drop(stream);
     let samples = (cfg.sample_rate.0 / 100) as usize;
     let recording: Vec<_> = rx.try_iter().collect();
+    // Observe the rest of a ten-second stop window without retaining audio.
+    for i in 0..970 {
+        let block = rx.recv_timeout(Duration::from_millis(500))?;
+        ensure!(
+            block[..samples].iter().all(|v| v.abs() < 0.000001),
+            "Unexpected VB-CABLE signal in post-stop block {i}"
+        );
+    }
+    drop(stream);
+    ensure!(
+        !failed.load(Ordering::Relaxed),
+        "Test stream failed or lost samples"
+    );
     let mut hits = [0usize; 2];
     let mut quiet = 0;
     for chunk in recording.chunks_exact(2) {
@@ -1285,6 +1374,51 @@ mod tests {
         assert_eq!(rest[..120], [0.125; 120]);
         assert_eq!(rest[120..], [-0.125; 480]);
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn cable_close_mutes_partial_and_queued_audio_before_worker_wakes() {
+        let owner = Arc::new(());
+        let stop = Arc::new(CableStop::new(Arc::downgrade(&owner), HZ));
+        let queue = Arc::new(ArrayQueue::new(6));
+        let mut output = Output::new(queue.clone(), FAST);
+        output.cable_stop = Some(stop.clone());
+        for sequence in 1..=2 {
+            queue.force_push(Frame {
+                at: Instant::now(),
+                sequence,
+                pcm: [0.125; SAMPLES],
+                count: FAST,
+            });
+        }
+        let mut buffer = [0_f32; FAST];
+        output.fill(&mut buffer, 2);
+        assert_eq!(buffer, [0.125; FAST]);
+        assert_eq!(stop.silent_frames.load(Ordering::Acquire), 0);
+        drop(owner);
+        output.fill(&mut buffer, 2);
+        assert_eq!(buffer, [0.; FAST]);
+        let mut stereo = [1_i16; 2 * FAST];
+        output.fill(&mut stereo, 2);
+        assert_eq!(stereo, [0; 2 * FAST]);
+        assert_eq!(queue.len(), 1);
+        assert_eq!(stop.silent_frames.load(Ordering::Acquire), FAST / 2 + FAST);
+        assert_eq!(stop.target, 9600);
+    }
+
+    #[test]
+    fn cable_worker_stop_mutes_even_while_connection_is_alive() {
+        let owner = Arc::new(());
+        let stop = Arc::new(CableStop::new(Arc::downgrade(&owner), 44100));
+        let mut output = Output::new(Arc::new(ArrayQueue::new(6)), 441);
+        output.cable_stop = Some(stop.clone());
+        assert!(!stop.muted());
+        stop.stopping.store(true, Ordering::Release);
+        let mut mono = [1_i32; 441];
+        output.fill(&mut mono, 1);
+        assert_eq!(mono, [0; 441]);
+        assert_eq!(stop.silent_frames.load(Ordering::Acquire), 441);
+        assert_eq!(stop.target, 8820);
     }
 
     #[tokio::test]
@@ -1642,7 +1776,7 @@ mod tests {
         // Otherwise the existing render session already exercises this case.
         let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            let _renderer = playback(false, false, false)?;
+            let _renderer = playback(false, false, false, None)?;
             let _com = Com::init()?;
             let en = enumerator()?;
             // CPAL starts its WASAPI session asynchronously. Only assert the

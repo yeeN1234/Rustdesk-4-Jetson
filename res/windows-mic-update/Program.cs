@@ -17,9 +17,13 @@ using Timer = System.Windows.Forms.Timer;
 
 namespace RdUpdate {
     internal static class Program {
-#if MOBILE
+#if NEXUS
+        internal const string Title = "RustDesk Nexus Windows 更新";
+        internal const string Badge = "RustDesk Nexus    /    " + Build.DisplayVersion + "    ·    Windows x64";
+        internal const string Complete = "已更新 RustDesk Nexus " + Build.DisplayVersion + "，保留原有 ID 與設定。\r\n如需麥克風直通，請在接收端的「安全 → 權限」啟用。";
+#elif MOBILE
         internal const string Title = "RustDesk Nexus 手機連線更新";
-        internal const string Badge = "RustDesk Nexus    /    1.5.5.80    ·    手機輸入與麥克風";
+        internal const string Badge = "RustDesk Nexus    /    " + Build.DisplayVersion + "    ·    手機輸入與麥克風";
         internal const string Complete = "手機輸入狀態整合至 RustDesk 系統匣。\r\nAndroid 麥克風請在接收端「安全 → 權限」允許直通。";
 #elif P04
         internal const string Title = "RustDesk Nexus P0.4 遠端桌面更新";

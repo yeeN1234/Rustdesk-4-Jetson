@@ -42,6 +42,20 @@ python3 -B res/release/verify_preview.py \
 
 還可指定 `--linux-x64` 和 `--linux-arm64` 的獨立核心。一般 ARM64 和 Jetson 可能有相同的 CPU 及 GLIBC 版本，額外以本分支使用的 Tegra 編碼管線標記區分。這是本地包裝檢查，無法單獨證明硬體功能、程式簽章、來源真實性或無害性。
 
+### Android ARM64 的 Flutter 外掛檢查
+
+在不含個人資訊的目錄建置。若成品帶有不宜公開的來源路徑，請改用乾淨目錄重新編譯。Flutter 可能透過 URI 查找 Dart 外掛註冊程式，直接改寫 `libapp.so` 的字串，即使長度與執行碼區段不變，也可能導致 `path_provider` 無法載入，讓 ID 伺服器設定失效。
+
+上傳前，從同一次建置的 Gradle 輸出取得原始 `libapp.so`，與待發行 APK 比對。參考檔須獨立於待測 APK。以下指令從 Flutter 專案目錄執行。
+
+```sh
+python3 -B ../res/release/verify_preview.py \
+  --android-arm64 build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+  --android-aot build/app/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib/arm64-v8a/libapp.so
+```
+
+另行核對 APK 簽章與套件版本。實機驗收須冷啟動，確認 App 顯示已儲存的測試伺服器並從首頁只輸入數字 ID。指定伺服器與公鑰的連線會略過預設設定，無法驗證此路徑。
+
 ### 檢查公開發行檔的建置路徑
 
 在原本的 Windows 建置目錄執行下列命令。只檢查版本清單中校驗值完全一致的兩份桌面包。可以單獨指定 Ubuntu，或提供 Windows 更新檔和原始 ZIP 一組。若在其他位置檢查，可用 `--workspace` 指定編譯時的來源根目錄。
@@ -136,11 +150,12 @@ python3 -B res/release/package_ubuntu.py --bundle "$bundle" \
 封裝針對整個 Flutter 目錄，另附專案授權、libvpx 版權說明和 Ubuntu 指引。重複執行時若同名檔內容有異，腳本會拒絕覆蓋。這次的可重現性測試使用同一組已建置輸入，沒有宣稱不同機器從原始碼編出的程式碼會逐位元相同。請在新的空目錄檢查和解開自己建立的封裝，再對解壓後的目錄執行下列測試。
 
 ```sh
-pkg=target/ubuntu-preview/rustdesk-nexus-1.5.5-ubuntu-x64-preview.2.tar.xz
+folder="rustdesk-nexus-$(tr -d '\r\n' < VERSION)-ubuntu-x64"
+pkg="target/ubuntu-preview/$folder.tar.xz"
 python3 -B res/release/verify_preview.py --ubuntu-x64 "$pkg"
 testdir=$(mktemp -d)
 tar --no-same-owner -xJf "$pkg" -C "$testdir"
-bundle="$testdir/rustdesk-1.5.5-ubuntu-x64-preview.2"
+bundle="$testdir/$folder"
 ```
 
 ## 兩個隔離桌面互連

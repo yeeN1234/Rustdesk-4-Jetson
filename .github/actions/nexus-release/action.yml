@@ -15,12 +15,21 @@ runs:
       if: github.repository != 'rustdesk/rustdesk'
       uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
       env:
+        NEXUS_ROOT: ${{ github.action_path }}/../../..
         RELEASE_FILES: ${{ inputs.files }}
         RELEASE_TAG: ${{ inputs.tag_name }}
       with:
         script: |
           const fs = require('fs')
           const path = require('path')
+          const root = process.env.NEXUS_ROOT
+          const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim()
+          const cargo = fs.readFileSync(path.join(root, 'Cargo.toml'), 'utf8')
+          const upstream = cargo.match(/^version = "(\d+\.\d+\.\d+)"/m)?.[1]
+          const tag = process.env.RELEASE_TAG
+          const numbered = /^v?\d+\.\d+\.\d+$/.test(tag)
+          if (!upstream || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid project version')
+          if (numbered && tag.replace(/^v/, '') !== version) throw new Error('Release tag does not match VERSION')
           const out = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'nexus-'))
           const matches = await glob.create(process.env.RELEASE_FILES, { followSymbolicLinks: false })
           const files = await matches.glob()
@@ -28,13 +37,16 @@ runs:
           for (const file of files) {
             const name = path.basename(file)
             if (!/^rustdesk[-.]/.test(name)) throw new Error('Unexpected release file: ' + name)
-            const asset = name.startsWith('rustdesk-nexus-') ? name : name.replace(/^rustdesk[-.]/, 'rustdesk-nexus-')
+            // The Rust core and signing inputs retain their upstream version.
+            const branded = name.startsWith('rustdesk-nexus-') ? name : name.replace(/^rustdesk[-.]/, 'rustdesk-nexus-')
+            const asset = branded.startsWith('rustdesk-nexus-' + upstream + '-')
+              ? branded.replace('rustdesk-nexus-' + upstream + '-', 'rustdesk-nexus-' + version + '-')
+              : branded
             fs.copyFileSync(file, path.join(out, asset), fs.constants.COPYFILE_EXCL)
           }
           core.setOutput('files', path.join(out, 'rustdesk-nexus-*').split(path.sep).join('/'))
 
           // Matrix jobs and reruns share a release. Preserve hand-written notes.
-          const tag = process.env.RELEASE_TAG
           let body = ''
           try {
             const release = await github.rest.repos.getReleaseByTag({ ...context.repo, tag })
@@ -42,9 +54,9 @@ runs:
           } catch (error) {
             if (error.status !== 404) throw error
           }
-          core.setOutput('name', 'RustDesk Nexus ' + tag)
+          core.setOutput('name', 'RustDesk Nexus ' + (numbered ? version : tag))
           const missing = [
-            'RustDesk Nexus is an unofficial community fork based on RustDesk. [Upstream project](https://github.com/rustdesk/rustdesk)',
+            'RustDesk Nexus is an unofficial community fork based on [RustDesk ' + upstream + '](https://github.com/rustdesk/rustdesk/tree/' + upstream + ').',
             'New installer filenames begin with `rustdesk-nexus-`.'
           ].filter(line => !body.includes(line))
           if (missing.length) core.setOutput('body', [...missing, body].filter(Boolean).join('\n\n'))

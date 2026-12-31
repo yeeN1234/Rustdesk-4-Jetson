@@ -4,10 +4,11 @@ from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
 
-from verify_preview import ROOT, UBUNTU_ARCHIVE, UBUNTU_ROOT, require, sha, ubuntu, ubuntu_member
+from verify_preview import ROOT, require, sha, ubuntu, ubuntu_member, ubuntu_release
 
 
 def pack(bundle, copyright_file, destination):
+    _, root = ubuntu_release()
     require(bundle.is_dir() and not bundle.is_symlink(), "Expected a local Flutter bundle")
     require(b"libvpx" in copyright_file.read_bytes().lower(), "Missing libvpx copyright")
     extra = {"LICENCE": ROOT / "LICENCE", "NOTICE-libvpx.txt": copyright_file,
@@ -24,10 +25,10 @@ def pack(bundle, copyright_file, destination):
     files.update(extra)
     destination.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=destination) as work:
-        output = Path(work) / UBUNTU_ARCHIVE
+        output = Path(work) / (root + ".tar.xz")
         with tarfile.open(output, "w:xz", preset=5) as archive:
             for name, path in sorted(files.items()):
-                entry = tarfile.TarInfo(UBUNTU_ROOT + "/" + name)
+                entry = tarfile.TarInfo(root + "/" + name)
                 entry.mode = 0o755 if name == "rustdesk" else 0o644
                 entry.size = path.stat().st_size
                 with path.open("rb") as data:

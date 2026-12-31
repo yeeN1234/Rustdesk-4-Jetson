@@ -64,6 +64,18 @@ grep -qx 'RestartSec=3' "actual/$unit"
 grep -qx 'systemctl restart rustdesk' actual/DEBIAN/postinst
 (cd actual && md5sum -c --quiet DEBIAN/md5sums)
 
+# Nexus uses its own package version while the bundled UI stays on the upstream version.
+nexus=$(tr -d '\r' < "$(dirname "$builder")/../../VERSION")
+bash "$builder" upstream.deb probe.so "$nexus" out >/dev/null
+deb="out/rustdesk-nexus-$nexus-jetson-arm64.deb"
+test "$(dpkg-deb -f "$deb" Package)" = rustdesk
+test "$(dpkg-deb -f "$deb" Version)" = "$nexus"
+test "$(dpkg-deb -f "$deb" Architecture)" = arm64
+dpkg --compare-versions "$nexus" gt 1.5.5-jetson.0.4.1.7
+dpkg-deb --raw-extract "$deb" nexus
+grep -Fxq "RustDesk Nexus for Jetson ($nexus)" nexus/usr/share/doc/rustdesk/README.jetson
+grep -Fxq ' Unofficial community fork based on RustDesk 1.5.5.' nexus/DEBIAN/control
+
 reject_package() {
     if bash "$builder" "$@" invalid > log 2>&1; then
         echo "Expected rejection of $*" >&2
@@ -74,6 +86,12 @@ reject_package() {
 
 reject_package upstream.deb probe.so 1.5.6-jetson.0.4.1
 reject_package upstream.deb probe.so 1.5.5-jetson.0.4.1oops
+reject_package upstream.deb probe.so 1.5.5
+reject_package upstream.deb probe.so "$nexus.1"
+sed -i 's/Version: 1.5.5/Version: 1.5.6/' input/DEBIAN/control
+dpkg-deb --build input wrong-base.deb >/dev/null
+reject_package wrong-base.deb probe.so "$nexus"
+sed -i 's/Version: 1.5.6/Version: 1.5.5/' input/DEBIAN/control
 sed -i 's/Package: rustdesk/Package: other/' input/DEBIAN/control
 dpkg-deb --build input other.deb >/dev/null
 reject_package other.deb probe.so "$version"

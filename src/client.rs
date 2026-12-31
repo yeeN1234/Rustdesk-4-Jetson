@@ -4020,6 +4020,10 @@ pub fn start_video_thread<F, T>(
         let mut video_handler = None;
         let pace_ui = base::latency::enabled()
             && session.lc.read().unwrap().conn_type == ConnType::DEFAULT_CONN;
+        #[cfg(windows)]
+        if pace_ui {
+            base::latency::prioritize_desktop_decoder();
+        }
         let mut presentation = base::presentation::Presentation::default();
         let mut count = 0;
         let mut duration = std::time::Duration::ZERO;
@@ -4087,7 +4091,9 @@ pub fn start_video_thread<F, T>(
                                         };
                                         let superseded = queued
                                             && !handler.record
-                                            && !video_queue.read().unwrap().is_empty();
+                                            && base::presentation::has_backlog(
+                                                video_queue.read().unwrap().len(),
+                                            );
                                         presentation.should_present(
                                             std::time::Instant::now(),
                                             surface,

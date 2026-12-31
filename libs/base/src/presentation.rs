@@ -9,6 +9,13 @@ pub struct Surface {
     pub pixelbuffer: bool,
 }
 
+/// Windows can deliver two consecutive frames together after a scheduler
+/// delay. Keep a single queued successor eligible for a normal upload. At
+/// greater depth, continue to coalesce stale uploads to let decoding catch up.
+pub fn has_backlog(pending: usize) -> bool {
+    pending > usize::from(cfg!(windows))
+}
+
 #[derive(Default)]
 pub struct Presentation {
     last: Option<(Instant, Surface)>,
@@ -40,6 +47,28 @@ mod tests {
         height: 1080,
         pixelbuffer: true,
     };
+
+    #[test]
+    fn one_frame_of_lookahead_does_not_halve_windows_presentation() {
+        let mut gate = Presentation::default();
+        let start = Instant::now();
+        // The next frame arrives before the current upload on alternating
+        // ticks. At 15 ms after the last upload the old gate skipped it.
+        let shown = (0..60)
+            .filter(|&i| {
+                let pending = i % 2;
+                let ms = (i / 2 * 33 + pending * 15) as u64;
+                gate.should_present(
+                    start + Duration::from_millis(ms),
+                    SCREEN,
+                    has_backlog(pending),
+                )
+            })
+            .count();
+        assert_eq!(shown, if cfg!(windows) { 60 } else { 30 });
+        assert!(!has_backlog(0));
+        assert!(has_backlog(2));
+    }
 
     #[test]
     fn busy_decoder_still_presents_periodically_and_at_the_end() {

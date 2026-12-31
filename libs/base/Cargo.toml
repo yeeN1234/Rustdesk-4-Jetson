@@ -41,6 +41,7 @@ winapi = { version = "0.3", features = [
     "handleapi",
     "minwindef",
     "pdh",
+    "processthreadsapi",
     "synchapi",
     "sysinfoapi",
     "winbase",

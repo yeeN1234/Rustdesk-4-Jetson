@@ -421,11 +421,12 @@ impl<T: InvokeUiSession> Remote<T> {
                                 self.handler.msgbox("error", "Connection Error", "Timeout", "");
                                 break;
                             }
-                            let elapsed = fps_instant.elapsed().as_millis();
-                            if elapsed < 1000 {
+                            let now = Instant::now();
+                            let elapsed = now.duration_since(fps_instant).as_millis();
+                            if !base::adaptive_fps::sample_due(elapsed, interactive) {
                                 continue;
                             }
-                            fps_instant = Instant::now();
+                            fps_instant = now;
                             #[cfg(all(windows, feature = "flutter"))]
                             if self.microphone.expired() {
                                 let update = self.microphone.stop("failed");
@@ -436,12 +437,10 @@ impl<T: InvokeUiSession> Remote<T> {
                             let speed = format!("{:.2}kB/s", speed as f32 / 1024 as f32);
 
                             let fps = self.video_threads.iter().map(|(k, v)| {
-                                // Correcting the inaccuracy of status_timer
-                                (k.clone(), (*v.frame_count.read().unwrap() as i32) * 1000 / elapsed as i32)
+                                // Keep a concurrent presentation in exactly one sample.
+                                let count = std::mem::take(&mut *v.frame_count.write().unwrap());
+                                (*k, count as i32 * 1000 / elapsed as i32)
                             }).collect::<HashMap<usize, i32>>();
-                            self.video_threads.iter().for_each(|(_, v)| {
-                                *v.frame_count.write().unwrap() = 0;
-                            });
                             self.fps_control(direct, fps.clone(), &mut peer).await;
                             let chroma = self.chroma.read().unwrap().clone();
                             let chroma = match chroma {
@@ -1703,22 +1702,39 @@ impl<T: InvokeUiSession> Remote<T> {
             // Only probe when the viewer is actually receiving frames. A static
             // desktop says nothing about the decoder's ability to keep up.
             let mut empty_samples = 0;
+            let mut was_stable = true;
             for thread in self.video_threads.values_mut() {
                 let ctl = &mut thread.fps_control;
-                if max_queue_len == 0 && ctl.inactive_counter == 0 {
+                if ctl.inactive_counter < inactive_threshold {
+                    was_stable &= ctl.inactive_counter == 0 && ctl.idle_counter >= 2;
+                }
+                if max_queue_len == 0
+                    && ctl.inactive_counter == 0
+                    && min_decode_fps >= last_auto_fps.unwrap_or(0)
+                {
                     ctl.idle_counter = ctl.idle_counter.saturating_add(1);
                     empty_samples = empty_samples.max(ctl.idle_counter);
                 } else {
                     ctl.idle_counter = 0;
                 }
             }
-            Some(base::adaptive_fps::target(
+            if base::adaptive_fps::hold_for_one_sample(
                 last_auto_fps,
                 custom_fps,
                 min_decode_fps,
                 max_queue_len,
-                empty_samples,
-            ))
+                was_stable,
+            ) {
+                None
+            } else {
+                Some(base::adaptive_fps::target(
+                    last_auto_fps,
+                    custom_fps,
+                    min_decode_fps,
+                    max_queue_len,
+                    empty_samples,
+                ))
+            }
         } else {
             let mut limited_fps = if direct {
                 min_decode_fps * 9 / 10 // 30 got 27
@@ -3537,6 +3553,15 @@ mod tests {
             (0, 60, 56, 48),
             (0, 60, 59, 48),
             (0, 60, 60, 48),
+            // No wire change on an isolated dip with no backlog.
+            (0, 32, 60, 48),
+            (0, 120, 60, 60),
+            (0, 120, 60, 60),
+            // A second consecutive low estimate must lower the target.
+            (0, 32, 60, 60),
+            (0, 32, 32, 60),
+            (0, 120, 32, 60),
+            (0, 120, 60, 60),
             (55, 60, 40, 24),
         ] {
             *decoder.write().unwrap() = Some(decode);

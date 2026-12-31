@@ -9,6 +9,29 @@ pub fn enabled() -> bool {
     )) && std::env::var_os("RUSTDESK_LOW_LATENCY").as_deref() != Some("0".as_ref())
 }
 
+/// One level above normal on the desktop decoder only. This thread belongs to
+/// one display and exits with it; do not change the process or a Tokio worker.
+#[cfg(windows)]
+pub fn prioritize_desktop_decoder() {
+    use winapi::um::{
+        processthreadsapi::{GetCurrentThread, GetThreadPriority, SetThreadPriority},
+        winbase::{THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_NORMAL},
+    };
+    // SAFETY: the pseudo handle is used on the calling thread only. Preserve
+    // any existing priority policy and leave the defaults intact on failure.
+    unsafe {
+        let current = GetCurrentThread();
+        if GetThreadPriority(current) == THREAD_PRIORITY_NORMAL as i32
+            && SetThreadPriority(current, THREAD_PRIORITY_ABOVE_NORMAL as i32) == 0
+        {
+            hbb_common::log::trace!(
+                "Desktop decoder priority unavailable: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+    }
+}
+
 /// Give interactive work a short head start, then return to normal selection.
 /// Never bias the entire select loop: disconnects, timers and transfers must run.
 #[derive(Default)]
@@ -93,6 +116,32 @@ impl<T> InputQueue<T> {
 mod tests {
     use super::*;
     use tokio::sync::mpsc::unbounded_channel;
+
+    #[cfg(windows)]
+    #[test]
+    fn decoder_priority_is_thread_local_and_preserves_existing_policy() {
+        use winapi::um::{
+            processthreadsapi::{GetCurrentThread, GetThreadPriority, SetThreadPriority},
+            winbase::{
+                THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
+            },
+        };
+        let priority = || unsafe { GetThreadPriority(GetCurrentThread()) };
+        let caller = priority();
+        std::thread::spawn(move || {
+            // Only this short-lived test worker is affected.
+            let set = |level| unsafe { SetThreadPriority(GetCurrentThread(), level as i32) };
+            assert_ne!(set(THREAD_PRIORITY_NORMAL), 0);
+            prioritize_desktop_decoder();
+            assert_eq!(priority(), THREAD_PRIORITY_ABOVE_NORMAL as i32);
+            assert_ne!(set(THREAD_PRIORITY_BELOW_NORMAL), 0);
+            prioritize_desktop_decoder();
+            assert_eq!(priority(), THREAD_PRIORITY_BELOW_NORMAL as i32);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(priority(), caller);
+    }
 
     #[test]
     fn bounded_priority_never_disables_the_fair_round() {
